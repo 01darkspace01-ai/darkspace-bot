@@ -6,6 +6,9 @@ interface TgWebApp {
   initData: string;
   initDataUnsafe: { user?: { id: number; language_code?: string; first_name?: string } };
   colorScheme: "light" | "dark";
+  platform?: string;
+  isFullscreen?: boolean;
+  requestFullscreen?(): void;
   ready(): void;
   expand(): void;
   setHeaderColor?(color: string): void;
@@ -33,6 +36,12 @@ declare global {
 
 export const tg: TgWebApp | undefined = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : undefined;
 
+const DESKTOP_PLATFORMS = ["tdesktop", "macos", "weba", "webk", "web", "unigram"];
+
+export function isDesktopTelegram(): boolean {
+  return !!tg && DESKTOP_PLATFORMS.includes(tg.platform || "");
+}
+
 export function initTelegram() {
   if (!tg) return;
   tg.ready();
@@ -42,6 +51,15 @@ export function initTelegram() {
   } catch {
     /* older clients */
   }
+  // On a computer the default Mini App window is small: open it full screen (Bot API 8.0+)
+  if (isDesktopTelegram() && tg.isVersionAtLeast?.("8.0") && !tg.isFullscreen) {
+    try {
+      tg.requestFullscreen?.();
+    } catch {
+      /* not supported by this client */
+    }
+  }
+  if (isDesktopTelegram()) document.documentElement.classList.add("tg-desktop");
 }
 
 export function setTelegramColors(header: string, bg: string) {
