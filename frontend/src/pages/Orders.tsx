@@ -1,0 +1,468 @@
+import { Check, CheckCircle2, CircleDollarSign, Flame, MessageSquareWarning, Upload, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { api, type Company, type Order, type Payment } from "../api";
+import { useApp } from "../app";
+import { Layout } from "../components/Layout";
+import { OrderRow } from "../components/OrderRow";
+import {
+  Async,
+  Button,
+  Card,
+  Empty,
+  Field,
+  FilePicker,
+  Files,
+  ReceiptBadge,
+  Section,
+  ServiceIcon,
+  Sheet,
+  WorkBadge,
+  PayBadge,
+  useAction,
+  useLoad,
+} from "../components/ui";
+import { fmtDateTime, groupDigits, money, parseAmount } from "../format";
+import { confirmDialog } from "../tg";
+
+type Filter = "all" | "active" | "review" | "done" | "debt";
+
+export function OrdersPage() {
+  const { t, me } = useApp();
+  const admin = me?.role === "main_admin";
+  const [filter, setFilter] = useState<Filter>(admin ? "active" : "all");
+  const [companyId, setCompanyId] = useState<string>("");
+  const companies = useLoad<Company[]>(admin ? "/api/companies" : null);
+
+  const query = useMemo(() => {
+    const p = new URLSearchParams();
+    if (filter === "active") p.set("status", "review,priced,in_progress,awaiting_confirmation");
+    if (filter === "review") p.set("status", "review");
+    if (filter === "done") p.set("status", "done");
+    if (filter === "debt") p.set("payment", "unpaid,partial,checking");
+    if (companyId) p.set("company_id", companyId);
+    return `/api/orders?${p}`;
+  }, [filter, companyId]);
+  const state = useLoad<Order[]>(query);
+
+  const filters: Filter[] = ["all", "active", "review", "done", "debt"];
+  return (
+    <Layout title={admin ? t("orders.title") : t("orders.my")}>
+      <div className="toolbar">
+        <div className="chips">
+          {filters.map((f) => (
+            <button key={f} className={`chip ${filter === f ? "active" : ""}`} onClick={() => setFilter(f)}>
+              {f === "all" ? t("common.all") : t(`orders.f.${f}`)}
+            </button>
+          ))}
+        </div>
+        {admin && companies.data && (
+          <select className="input select" value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
+            <option value="">{t("cal.all_companies")}</option>
+            {companies.data.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <Async state={state}>
+        {(orders) =>
+          orders.length ? (
+            <Card className="list">
+              {orders.map((o) => (
+                <OrderRow key={o.id} order={o} showCompany={admin} />
+              ))}
+            </Card>
+          ) : (
+            <Empty text={t("orders.empty")} />
+          )
+        }
+      </Async>
+    </Layout>
+  );
+}
+
+export function OrderDetail() {
+  const { id } = useParams();
+  const { t, me, services, lang } = useApp();
+  const nav = useNavigate();
+  const admin = me?.role === "main_admin";
+  const state = useLoad<Order>(`/api/orders/${id}`);
+  const { busy, run } = useAction();
+  const [sheet, setSheet] = useState<null | "price" | "pay" | "notdone">(null);
+
+  const act = async (fn: () => Promise<Order>, ok?: string) => {
+    const o = await run(fn, ok);
+    if (o) {
+      state.setData(o);
+      setSheet(null);
+    }
+  };
+
+  return (
+    <Layout title={t("order.number", { n: id || "" })}>
+      <Async state={state}>
+        {(o) => {
+          const service = services.find((s) => s.id === o.service_id);
+          const remaining = Math.max((o.price || 0) - o.paid, 0);
+          const billable = ["in_progress", "awaiting_confirmation", "done"].includes(o.work_status);
+          return (
+            <div className="grid-2">
+              <div className="stack">
+                <Card>
+                  <div className="order-head">
+                    <span className="service-icon">
+                      <ServiceIcon name={service?.icon || "circle-help"} size={24} />
+                    </span>
+                    <div className="grow min0">
+                      <div className="strong">{service?.name[lang]}</div>
+                      <div className="small muted">
+                        {t("order.number", { n: o.id })} · {fmtDateTime(o.created_at)}
+                        {admin && o.company && (
+                          <>
+                            {" · "}
+                            <a className="link" onClick={() => nav(`/companies/${o.company_id}`)}>
+                              {o.company}
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="badges">
+                    <WorkBadge status={o.work_status} />
+                    <PayBadge status={o.payment_status} />
+                    {o.urgency === "urgent" && (
+                      <span className="badge badge-danger">
+                        <Flame size={12} /> {t("urgency.urgent")}
+                      </span>
+                    )}
+                  </div>
+                  <div className="price-line">
+                    <span className="muted">{t("order.price")}</span>
+                    {o.price ? <strong className="price">{money(o.price, t)}</strong> : <span className="muted">{t("order.no_price")}</span>}
+                  </div>
+                  {billable && o.price ? (
+                    <>
+                      <div className="progress">
+                        <div style={{ width: `${Math.min(100, (o.paid / o.price) * 100)}%` }} />
+                      </div>
+                      <div className="kv small">
+                        <span className="muted">{t("order.paid_of", { paid: money(o.paid, t), price: money(o.price, t) })}</span>
+                        {remaining > 0 && <strong className="text-danger">{money(remaining, t)}</strong>}
+                      </div>
+                    </>
+                  ) : null}
+                  {o.admin_comment && (
+                    <div className="note">
+                      <div className="small muted">{t("order.admin_comment")}</div>
+                      {o.admin_comment}
+                    </div>
+                  )}
+                  {o.decline_comment && o.work_status === "in_progress" && (
+                    <div className="note note-warning">
+                      <div className="small">
+                        <MessageSquareWarning size={14} /> {t("order.decline_comment")}
+                      </div>
+                      {o.decline_comment}
+                    </div>
+                  )}
+                </Card>
+
+                {/* --- actions --- */}
+                {!admin && o.work_status === "review" && <Card className="notice">{t("order.waiting_price")}</Card>}
+                {!admin && o.work_status === "priced" && (
+                  <div className="actions">
+                    <Button
+                      variant="success"
+                      icon={<Check size={18} />}
+                      loading={busy}
+                      onClick={() => act(() => api.post(`/api/orders/${o.id}/accept`))}
+                    >
+                      {t("order.accept")}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      icon={<X size={18} />}
+                      disabled={busy}
+                      onClick={async () => {
+                        if (await confirmDialog(t("order.decline_confirm"))) act(() => api.post(`/api/orders/${o.id}/decline`));
+                      }}
+                    >
+                      {t("order.decline")}
+                    </Button>
+                  </div>
+                )}
+                {!admin && o.work_status === "awaiting_confirmation" && (
+                  <Card className="notice notice-purple">
+                    <strong>{t("order.done_question")}</strong>
+                    <div className="actions">
+                      <Button variant="success" loading={busy} icon={<Check size={18} />} onClick={() => act(() => api.post(`/api/orders/${o.id}/confirm`, { ok: true }))}>
+                        {t("order.done_yes")}
+                      </Button>
+                      <Button variant="secondary" disabled={busy} onClick={() => setSheet("notdone")}>
+                        {t("order.done_no")}
+                      </Button>
+                    </div>
+                  </Card>
+                )}
+                {!admin && billable && remaining > 0 && (
+                  <Button block icon={<Upload size={18} />} onClick={() => setSheet("pay")}>
+                    {t("order.pay")}
+                  </Button>
+                )}
+
+                {admin && ["review", "priced"].includes(o.work_status) && (
+                  <Button block icon={<CircleDollarSign size={18} />} onClick={() => setSheet("price")}>
+                    {o.work_status === "review" ? t("order.set_price") : t("order.change_price")}
+                  </Button>
+                )}
+                {admin && o.work_status === "in_progress" && (
+                  <Button
+                    block
+                    variant="success"
+                    icon={<CheckCircle2 size={18} />}
+                    loading={busy}
+                    onClick={async () => {
+                      if (await confirmDialog(t("order.mark_done_confirm"))) act(() => api.post(`/api/orders/${o.id}/complete`));
+                    }}
+                  >
+                    {t("order.mark_done")}
+                  </Button>
+                )}
+                {admin && o.work_status === "awaiting_confirmation" && <Card className="notice notice-purple">{t("order.awaiting_client")}</Card>}
+                {o.work_status === "cancelled" && <Card className="notice notice-neutral">{t("order.cancelled_note")}</Card>}
+
+                <Section title={t("order.description_label")}>
+                  <Card>
+                    <p className="pre">{o.description}</p>
+                    {!!o.files?.length && (
+                      <>
+                        <div className="small muted mt">{t("order.attachments")}</div>
+                        <Files files={o.files} />
+                      </>
+                    )}
+                  </Card>
+                </Section>
+              </div>
+
+              <div className="stack">
+                <Section title={t("order.receipts")}>
+                  {o.payments?.length ? (
+                    <Card className="list">
+                      {o.payments.map((p) => (
+                        <ReceiptRow key={p.id} payment={p} onChanged={state.reload} />
+                      ))}
+                    </Card>
+                  ) : (
+                    <Empty text={t("order.no_receipts")} />
+                  )}
+                </Section>
+                <Section title={t("order.history")}>
+                  <Card>
+                    <Timeline order={o} />
+                  </Card>
+                </Section>
+              </div>
+
+              {sheet === "price" && <PriceSheet order={o} onClose={() => setSheet(null)} onSaved={(x) => { state.setData(x); setSheet(null); }} />}
+              {sheet === "pay" && <PaySheet order={o} remaining={remaining} onClose={() => setSheet(null)} onSaved={(x) => { state.setData(x); setSheet(null); }} />}
+              {sheet === "notdone" && <NotDoneSheet order={o} onClose={() => setSheet(null)} onSaved={(x) => { state.setData(x); setSheet(null); }} />}
+            </div>
+          );
+        }}
+      </Async>
+    </Layout>
+  );
+}
+
+function Timeline({ order: o }: { order: Order }) {
+  const { t } = useApp();
+  const items: [string, string | null | undefined][] = [
+    ["order.h.created", o.created_at],
+    ["order.h.priced", o.price_set_at],
+    ["order.h.accepted", o.accepted_at],
+    ["order.h.cancelled", o.cancelled_at],
+    ["order.h.completed", o.completed_at],
+    ["order.h.confirmed", o.confirmed_at],
+  ];
+  return (
+    <ul className="timeline">
+      {items
+        .filter(([, at]) => !!at)
+        .map(([k, at]) => (
+          <li key={k}>
+            <span>{t(k)}</span>
+            <span className="muted small">{fmtDateTime(at)}</span>
+          </li>
+        ))}
+    </ul>
+  );
+}
+
+export function ReceiptRow({ payment: p, onChanged, showOrder }: { payment: Payment; onChanged?: () => void; showOrder?: boolean }) {
+  const { t, me } = useApp();
+  const nav = useNavigate();
+  const admin = me?.role === "main_admin";
+  const { busy, run } = useAction();
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+
+  return (
+    <div className="receipt">
+      <div className="receipt-main">
+        <Files files={p.files} />
+        <div className="grow min0">
+          <div className="strong">{money(p.amount, t)}</div>
+          <div className="small muted">
+            {fmtDateTime(p.uploaded_at)}
+            {showOrder && (
+              <>
+                {" · "}
+                <a className="link" onClick={() => nav(`/orders/${p.order_id}`)}>
+                  {t("receipts.for_order", { n: p.order_id })}
+                </a>
+                {p.company ? ` · ${p.company}` : ""}
+              </>
+            )}
+          </div>
+          {p.status === "rejected" && p.reject_reason && (
+            <div className="small text-danger">
+              {t("order.reject_reason")}: {p.reject_reason}
+            </div>
+          )}
+        </div>
+        <ReceiptBadge status={p.status} />
+      </div>
+      {admin && p.status === "pending" && (
+        <div className="actions">
+          <Button
+            variant="success"
+            loading={busy}
+            icon={<Check size={18} />}
+            onClick={async () => {
+              if (await run(() => api.post(`/api/payments/${p.id}/approve`), t("receipts.approved"))) onChanged?.();
+            }}
+          >
+            {t("receipts.approve")}
+          </Button>
+          <Button variant="secondary" disabled={busy} icon={<X size={18} />} onClick={() => setRejecting(true)}>
+            {t("receipts.reject")}
+          </Button>
+        </div>
+      )}
+      {rejecting && (
+        <Sheet title={t("receipts.reject")} onClose={() => setRejecting(false)}>
+          <div className="stack">
+            <textarea className="input" rows={3} placeholder={t("receipts.reason_ph")} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Button
+              variant="danger"
+              block
+              loading={busy}
+              disabled={!reason.trim()}
+              onClick={async () => {
+                if (await run(() => api.post(`/api/payments/${p.id}/reject`, { reason }), t("receipts.rejected"))) {
+                  setRejecting(false);
+                  onChanged?.();
+                }
+              }}
+            >
+              {t("receipts.reject")}
+            </Button>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+function PriceSheet({ order, onClose, onSaved }: { order: Order; onClose(): void; onSaved(o: Order): void }) {
+  const { t } = useApp();
+  const { busy, run } = useAction();
+  const [price, setPrice] = useState(order.price ? groupDigits(String(order.price)) : "");
+  const [comment, setComment] = useState(order.admin_comment || "");
+  const value = parseAmount(price);
+  return (
+    <Sheet title={t("order.set_price")} onClose={onClose}>
+      <div className="stack">
+        <Field label={t("order.price")} required>
+          <input className="input input-lg" inputMode="numeric" placeholder={t("order.price_ph")} value={price} onChange={(e) => setPrice(groupDigits(e.target.value))} autoFocus />
+        </Field>
+        <textarea className="input" rows={3} placeholder={t("order.price_comment_ph")} value={comment} onChange={(e) => setComment(e.target.value)} />
+        <Button
+          block
+          loading={busy}
+          disabled={value <= 0}
+          onClick={async () => {
+            const o = await run(() => api.post<Order>(`/api/orders/${order.id}/price`, { price: value, comment }));
+            if (o) onSaved(o);
+          }}
+        >
+          {t("order.set_price")} · {money(value, t)}
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
+
+function PaySheet({ order, remaining, onClose, onSaved }: { order: Order; remaining: number; onClose(): void; onSaved(o: Order): void }) {
+  const { t } = useApp();
+  const { busy, run } = useAction();
+  const [amount, setAmount] = useState(groupDigits(String(remaining)));
+  const [files, setFiles] = useState<File[]>([]);
+  const value = parseAmount(amount);
+  return (
+    <Sheet title={t("order.pay")} onClose={onClose}>
+      <div className="stack">
+        <p className="muted small">{t("order.pay_hint")}</p>
+        <Field label={t("order.amount")} required>
+          <input className="input input-lg" inputMode="numeric" value={amount} onChange={(e) => setAmount(groupDigits(e.target.value))} />
+        </Field>
+        <Field label={t("order.receipt_file")} required>
+          <FilePicker files={files} onChange={setFiles} multiple={false} />
+        </Field>
+        <Button
+          block
+          loading={busy}
+          disabled={value <= 0 || !files.length}
+          onClick={async () => {
+            const form = new FormData();
+            form.append("amount", String(value));
+            form.append("receipt", files[0]);
+            const o = await run(() => api.form<Order>(`/api/orders/${order.id}/payments`, form), t("order.receipt_sent"));
+            if (o) onSaved(o);
+          }}
+        >
+          {t("order.send_receipt")}
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
+
+function NotDoneSheet({ order, onClose, onSaved }: { order: Order; onClose(): void; onSaved(o: Order): void }) {
+  const { t } = useApp();
+  const { busy, run } = useAction();
+  const [comment, setComment] = useState("");
+  return (
+    <Sheet title={t("order.done_question")} onClose={onClose}>
+      <div className="stack">
+        <textarea className="input" rows={4} placeholder={t("order.not_done_ph")} value={comment} onChange={(e) => setComment(e.target.value)} autoFocus />
+        <Button
+          block
+          variant="secondary"
+          loading={busy}
+          disabled={!comment.trim()}
+          onClick={async () => {
+            const o = await run(() => api.post<Order>(`/api/orders/${order.id}/confirm`, { ok: false, comment }));
+            if (o) onSaved(o);
+          }}
+        >
+          {t("common.send")}
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
