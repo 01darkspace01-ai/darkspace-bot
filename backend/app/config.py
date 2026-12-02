@@ -21,7 +21,9 @@ class Settings(BaseSettings):
     # Database: postgres://... from Render is accepted as is
     database_url: str = "sqlite+aiosqlite:///./darkspace.db"
 
-    # Private storage for receipts and documents (mount a disk here in production)
+    # Where receipts and documents are kept: "db" (PostgreSQL, default) or "disk" (UPLOAD_DIR)
+    file_storage: str = "db"
+    # Private folder for FILE_STORAGE=disk (mount a persistent disk here)
     upload_dir: Path = Path("./data/uploads")
     max_upload_mb: int = 20
 

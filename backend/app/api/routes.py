@@ -1,7 +1,8 @@
 from datetime import datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +24,7 @@ from ..models import (
     TgProfile,
 )
 from ..serialize import company_out, file_out, order_out, payment_out, request_out, service_out
-from ..storage import full_path
+from ..storage import read_bytes
 from .deps import current_actor, read_uploads
 
 router = APIRouter(prefix="/api")
@@ -403,11 +404,11 @@ async def get_file(file_id: int, actor: Actor = Depends(current_actor), session:
     if not actor.is_main_admin and (f.company_id is None or f.company_id != actor.company_id):
         raise DomainError("error.not_found", 404)
     try:
-        path = full_path(f.path)
+        data = await read_bytes(session, f)
     except FileNotFoundError:
         raise DomainError("error.not_found", 404)
-    if not path.exists():
-        raise DomainError("error.not_found", 404)
-    return FileResponse(path, media_type=f.mime, filename=f.original_name,
-                        headers={"Cache-Control": "private, max-age=3600"})
-
+    return Response(data, media_type=f.mime, headers={
+        "Cache-Control": "private, max-age=3600",
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(f.original_name)}",
+        "X-Content-Type-Options": "nosniff",
+    })

@@ -29,8 +29,13 @@ def detect_mime(filename: str, declared: str | None, head: bytes) -> str:
     return declared or mimetypes.guess_type(filename)[0] or "application/octet-stream"
 
 
+DB_PREFIX = "db:"
+
+
 def save_bytes(data: bytes, filename: str, declared_mime: str | None = None) -> tuple[str, str]:
-    """Store bytes, return (relative_path, mime). Raises FileRejected."""
+    """Validate and store bytes, return (path, mime). Raises FileRejected.
+
+    With FILE_STORAGE=db the path is a "db:" marker and the caller stores the bytes in FileBlob."""
     settings = get_settings()
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise FileRejected("err.file_too_large")
@@ -40,6 +45,8 @@ def save_bytes(data: bytes, filename: str, declared_mime: str | None = None) -> 
     ext = mimetypes.guess_extension(mime) or ""
     if mime == "image/jpeg":
         ext = ".jpg"
+    if settings.file_storage == "db":
+        return f"{DB_PREFIX}{secrets.token_hex(8)}{ext}", mime
     sub = datetime.now(timezone.utc).strftime("%Y/%m")
     rel = f"{sub}/{secrets.token_hex(16)}{ext}"
     full = settings.upload_dir / rel
@@ -54,3 +61,17 @@ def full_path(rel: str) -> Path:
     if base not in p.parents:
         raise FileNotFoundError(rel)
     return p
+
+
+async def read_bytes(session, f) -> bytes:
+    """Return the content of a StoredFile from the database or the disk."""
+    if f.path.startswith(DB_PREFIX):
+        from sqlalchemy import select
+
+        from .models import FileBlob
+
+        data = await session.scalar(select(FileBlob.data).where(FileBlob.file_id == f.id))
+        if data is None:
+            raise FileNotFoundError(f.path)
+        return bytes(data)
+    return full_path(f.path).read_bytes()

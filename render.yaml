@@ -1,34 +1,25 @@
-# Render Blueprint: one web service (API + bot webhook + Mini App) and PostgreSQL.
+# Render Blueprint: one web service (API + bot webhook + Mini App).
+# The database is Neon PostgreSQL; receipts and documents are stored in it (FILE_STORAGE=db),
+# so no Render disk is needed.
 services:
   - type: web
     name: darkspace
     runtime: docker
     region: frankfurt
-    plan: starter            # a persistent disk needs a paid plan
+    plan: free               # free sleeps when idle (first reply ~1 min); "starter" keeps it always on
     healthCheckPath: /health
-    disk:
-      name: uploads
-      mountPath: /data       # receipts and documents live here
-      sizeGB: 1
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: darkspace-db
-          property: connectionString
+        sync: false          # Neon connection string (postgresql://...?sslmode=require)
       - key: BOT_TOKEN
-        sync: false          # paste the token from @BotFather in the dashboard
+        sync: false          # token from @BotFather
       - key: ADMIN_IDS
-        sync: false          # Telegram IDs of DarkSpace admins, comma-separated
+        value: "7183098167"  # Telegram IDs of DarkSpace main admins, comma-separated
       - key: PUBLIC_URL
-        sync: false          # e.g. https://darkspace.onrender.com
+        sync: false          # https://<service>.onrender.com
       - key: WEBHOOK_SECRET
         generateValue: true
+      - key: FILE_STORAGE
+        value: db
       - key: TIMEZONE
         value: Asia/Tashkent
-
-databases:
-  - name: darkspace-db
-    region: frankfurt
-    plan: basic-256mb
-    databaseName: darkspace
-    user: darkspace

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from urllib.parse import quote
 
 from aiogram import Bot
-from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +17,7 @@ from .config import get_settings
 from .db import SessionLocal
 from .i18n import money, t
 from .models import AccessRequest, Company, NotificationLog, Order, Payment, StoredFile, TgProfile, User
-from .storage import full_path
+from .storage import read_bytes
 
 log = logging.getLogger("darkspace.notify")
 
@@ -82,7 +82,8 @@ async def _send(telegram_id: int, event: str, text: str, markup=None, file: Stor
     if _bot is not None:
         try:
             if file is not None:
-                path = FSInputFile(full_path(file.path), filename=file.original_name)
+                async with SessionLocal() as s:
+                    path = BufferedInputFile(await read_bytes(s, file), filename=file.original_name)
                 if file.mime in ("image/jpeg", "image/png", "image/webp"):
                     await _bot.send_photo(telegram_id, path, caption=text, reply_markup=markup)
                 else:
@@ -111,7 +112,9 @@ async def _send_extra_files(telegram_id: int, files: list[StoredFile]) -> None:
         return
     for f in files[:5]:
         try:
-            await _bot.send_document(telegram_id, FSInputFile(full_path(f.path), filename=f.original_name))
+            async with SessionLocal() as s:
+                data = await read_bytes(s, f)
+            await _bot.send_document(telegram_id, BufferedInputFile(data, filename=f.original_name))
         except Exception as e:  # noqa: BLE001
             log.warning("file send failed: %s", e)
 

@@ -21,6 +21,7 @@ from .models import (
     PaymentStatus,
     RequestStatus,
     Role,
+    FileBlob,
     Service,
     StoredFile,
     TgProfile,
@@ -30,7 +31,7 @@ from .models import (
     utcnow,
 )
 from .security import generate_login, generate_password, hash_password, verify_password
-from .storage import save_bytes
+from .storage import DB_PREFIX, save_bytes
 
 MAX_AMOUNT = 10**13  # 10 trillion so'm: guards against typos and overflow
 
@@ -121,9 +122,10 @@ def _store(uploads: list[Upload], **owner) -> list[StoredFile]:
         if not up.data:
             continue
         rel, mime = save_bytes(up.data, up.filename, up.mime)
-        out.append(
-            StoredFile(path=rel, original_name=up.filename[:255] or "file", mime=mime, size=len(up.data), **owner)
-        )
+        f = StoredFile(path=rel, original_name=up.filename[:255] or "file", mime=mime, size=len(up.data), **owner)
+        if rel.startswith(DB_PREFIX):
+            f.blob = FileBlob(data=up.data)
+        out.append(f)
     return out
 
 
