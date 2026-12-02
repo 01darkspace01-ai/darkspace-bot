@@ -2,8 +2,8 @@ import { CornerDownLeft, Flame } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { Order, Service } from "../api";
 import { useApp } from "../app";
-import { fmtDate, money } from "../format";
-import { PayBadge, Row, ServiceIcon, WorkBadge } from "./ui";
+import { fmtDate } from "../format";
+import { Money, PayBadge, Row, ServiceIcon, WorkBadge } from "./ui";
 
 export function OrderRow({ order, showCompany }: { order: Order; showCompany?: boolean }) {
   const { t, services, lang } = useApp();
@@ -24,12 +24,18 @@ export function OrderRow({ order, showCompany }: { order: Order; showCompany?: b
           {t("order.number", { n: order.id })} · {t("order.from", { date: fmtDate(order.created_at) })}
           {showCompany && order.company ? ` · ${order.company}` : ""}
         </div>
-        <div className="badges">
-          <WorkBadge status={order.work_status} />
-          <PayBadge status={order.payment_status} />
+        <div className="or-bottom">
+          <div className="badges">
+            <WorkBadge status={order.work_status} />
+            <PayBadge status={order.payment_status} />
+          </div>
+          {order.price ? (
+            <div className="row-amount">
+              <Money value={order.price} />
+            </div>
+          ) : null}
         </div>
       </div>
-      {order.price ? <div className="row-amount">{money(order.price, t)}</div> : null}
     </Row>
   );
 }

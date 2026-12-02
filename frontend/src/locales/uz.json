@@ -4,6 +4,10 @@
   "months_short": "Yan,Fev,Mar,Apr,May,Iyn,Iyl,Avg,Sen,Okt,Noy,Dek",
   "weekdays": "Du,Se,Ch,Pa,Ju,Sh,Ya",
 
+  "greet.morning": "Xayrli tong",
+  "greet.day": "Xayrli kun",
+  "greet.evening": "Xayrli kech",
+
   "nav.home": "Asosiy",
   "nav.services": "Xizmatlar",
   "nav.orders": "Buyurtmalar",
@@ -216,6 +220,9 @@
 
   "auth.welcome_title": "Yopiq IT-xizmatlar platformasi",
   "auth.welcome_text": "DarkSpace faqat shartnoma asosidagi hamkor kompaniyalar bilan ishlaydi. Login orqali kiring yoki kompaniyangiz uchun kirish so'rovini yuboring.",
+  "auth.f1": "Xizmatga ikki bosishda buyurtma",
+  "auth.f2": "Shaffof narxlar, to'lovlar va qarz",
+  "auth.f3": "Ishlar kalendari va to'liq tarix",
   "auth.request_access": "Kompaniya uchun ruxsat so'rash",
   "auth.login": "Login orqali kirish",
   "auth.login_title": "Kirish",

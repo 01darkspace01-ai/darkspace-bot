@@ -1,11 +1,11 @@
-import { Clock, KeyRound, Lock, ShieldX, UserPlus } from "lucide-react";
+import { CalendarDays, ClipboardList, Clock, KeyRound, Lock, ShieldX, UserPlus, Wallet } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useApp } from "../app";
 import { Bare } from "../components/Layout";
 import { LogoMark } from "../components/Logo";
-import { Button, Card, Field, FilePicker, useAction } from "../components/ui";
+import { Button, Card, Field, FilePicker, OrbitArt, useAction } from "../components/ui";
 import { LanguageSwitch } from "./Settings";
 
 export function Welcome() {
@@ -30,13 +30,28 @@ export function Welcome() {
 
   return (
     <Bare>
-      <div className="hero">
-        <span className="hero-mark">
-          <LogoMark size={56} />
+      <div className="welcome-hero">
+        <OrbitArt />
+        <span className="welcome-mark">
+          <LogoMark size={44} />
         </span>
         <h2>{t("auth.welcome_title")}</h2>
-        <p className="muted">{t("auth.welcome_text")}</p>
+        <p>{t("auth.welcome_text")}</p>
       </div>
+      <ul className="features">
+        <li>
+          <span className="feature-icon"><ClipboardList size={18} /></span>
+          {t("auth.f1")}
+        </li>
+        <li>
+          <span className="feature-icon"><Wallet size={18} /></span>
+          {t("auth.f2")}
+        </li>
+        <li>
+          <span className="feature-icon"><CalendarDays size={18} /></span>
+          {t("auth.f3")}
+        </li>
+      </ul>
       {req?.status === "rejected" && (
         <Card className="notice notice-neutral">
           <strong>{t("auth.rejected_title")}</strong>

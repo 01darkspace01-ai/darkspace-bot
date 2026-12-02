@@ -17,7 +17,17 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useApp } from "../app";
 import { haptic, tg } from "../tg";
-import { Logo } from "./Logo";
+import { Logo, LogoMark } from "./Logo";
+
+function greetingKey() {
+  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", hour12: false }).format(new Date()));
+  return h < 5 ? "greet.evening" : h < 12 ? "greet.morning" : h < 18 ? "greet.day" : "greet.evening";
+}
+
+function initials(name?: string | null) {
+  const words = (name || "?").replace(/["«»]/g, "").replace(/^(ООО|OOO|АО|ИП|MChJ|LLC)\s+/i, "").split(/\s+/);
+  return ((words[0]?.[0] || "") + (words[1]?.[0] || "")).toUpperCase() || "?";
+}
 
 interface NavItem {
   path: string;
@@ -109,7 +119,7 @@ export function Layout({ title, children, actions }: { title?: string; children:
           ))}
         </nav>
         <div className="sidebar-user">
-          <div className="avatar">{admin ? "DS" : (me?.company?.name || "?").slice(0, 2).toUpperCase()}</div>
+          <div className="avatar">{admin ? "DS" : initials(me?.company?.name)}</div>
           <div>
             <div className="strong">{admin ? t("common.main_admin") : me?.company?.name}</div>
             <div className="small">{admin ? "DarkSpace" : t("common.company_admin")}</div>
@@ -120,27 +130,29 @@ export function Layout({ title, children, actions }: { title?: string; children:
       <div className="main">
         <header className="topbar">
           {!root && !tg && (
-            <button className="icon-btn on-dark" onClick={() => nav(-1)} aria-label="back">
+            <button className="icon-btn back-btn" onClick={() => nav(-1)} aria-label="back">
               <ChevronLeft size={22} />
             </button>
           )}
-          {root && pathname === "/" ? (
-            <span className="topbar-logo">
-              <Logo size={26} />
-            </span>
-          ) : (
-            <h1>{title}</h1>
-          )}
+          <div className="topbar-title">
+            {pathname === "/" ? (
+              <>
+                <div className="eyebrow">{t(greetingKey())}</div>
+                <h1>{admin ? "DarkSpace" : me?.company?.name}</h1>
+              </>
+            ) : (
+              <h1>{title}</h1>
+            )}
+          </div>
           <div className="topbar-actions">
             {actions}
-            {!admin && pathname !== "/settings" && (
-              <button className="icon-btn on-dark mobile-only" onClick={() => go("/settings")} aria-label="settings">
-                <Settings size={20} />
+            {pathname !== "/settings" && (
+              <button className="avatar-btn mobile-only" onClick={() => go("/settings")} aria-label="settings">
+                {admin ? <LogoMark size={20} /> : initials(me?.company?.name)}
               </button>
             )}
           </div>
         </header>
-        {title && <h1 className="page-title desktop-only">{title}</h1>}
         <main className="content">{children}</main>
       </div>
 
@@ -163,10 +175,12 @@ export function Layout({ title, children, actions }: { title?: string; children:
 export function Bare({ children }: { children: ReactNode }) {
   return (
     <div className="bare">
-      <header className="bare-head">
-        <Logo size={30} />
-      </header>
-      <main className="bare-content">{children}</main>
+      <main className="bare-content">
+        <div className="bare-logo">
+          <Logo size={26} />
+        </div>
+        {children}
+      </main>
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
   Sheet,
   WorkBadge,
   PayBadge,
+  Money,
   useAction,
   useLoad,
 } from "../components/ui";
@@ -142,7 +143,7 @@ export function OrderDetail() {
                   </div>
                   <div className="price-line">
                     <span className="muted">{t("order.price")}</span>
-                    {o.price ? <strong className="price">{money(o.price, t)}</strong> : <span className="muted">{t("order.no_price")}</span>}
+                    {o.price ? <strong className="price"><Money value={o.price} /></strong> : <span className="muted">{t("order.no_price")}</span>}
                   </div>
                   {billable && o.price ? (
                     <>

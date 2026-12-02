@@ -5,61 +5,50 @@ import { api, type Balance, type Order, type Service } from "../api";
 import { useApp } from "../app";
 import { Layout } from "../components/Layout";
 import { OrderRow } from "../components/OrderRow";
-import { Async, Button, Card, Empty, Field, FilePicker, Section, Segmented, ServiceIcon, useAction, useLoad } from "../components/ui";
-import { money } from "../format";
+import { Async, Button, Card, Empty, Field, FilePicker, Money, OrbitArt, Section, Segmented, ServiceIcon, useAction, useLoad } from "../components/ui";
 
 export function BalanceCard({ balance }: { balance: Balance }) {
   const { t } = useApp();
+  const paidPct = balance.ordered ? Math.min(100, Math.round((balance.paid / balance.ordered) * 100)) : 0;
+  const over = balance.overpaid > 0;
   return (
-    <Card className="balance">
-      <div className="balance-title">
-        <Wallet size={20} />
-        <strong>{t("balance.title")}</strong>
+    <div className="hero-card">
+      <OrbitArt />
+      <div className="hero-label">
+        <Wallet size={16} /> {over ? t("balance.overpaid") : t("balance.debt")}
       </div>
-      <div className="kv">
-        <span>{t("balance.ordered")}</span>
-        <strong>{money(balance.ordered, t)}</strong>
+      <div className={`hero-amount ${!over && balance.debt > 0 ? "is-debt" : "is-ok"}`}>
+        <Money value={over ? balance.overpaid : balance.debt} />
       </div>
-      <div className="kv">
-        <span>{t("balance.paid")}</span>
-        <strong className="text-success">{money(balance.paid, t)}</strong>
+      <div className="hero-progress">
+        <div style={{ width: `${paidPct}%` }} />
       </div>
-      {balance.pending > 0 && (
-        <div className="kv">
-          <span>{t("balance.pending")}</span>
-          <strong className="text-warning">{money(balance.pending, t)}</strong>
+      <div className="hero-split">
+        <div>
+          <span>{t("balance.ordered")}</span>
+          <Money value={balance.ordered} />
         </div>
-      )}
-      {balance.overpaid > 0 ? (
-        <div className="kv kv-hl kv-success">
-          <span>{t("balance.overpaid")}</span>
-          <strong>{money(balance.overpaid, t)}</strong>
+        <div>
+          <span>{t("balance.paid")}</span>
+          <Money value={balance.paid} />
         </div>
-      ) : (
-        <div className={`kv kv-hl ${balance.debt > 0 ? "kv-danger" : "kv-success"}`}>
-          <span>{t("balance.debt")}</span>
-          <strong>{money(balance.debt, t)}</strong>
-        </div>
-      )}
-    </Card>
+        {balance.pending > 0 && (
+          <div>
+            <span>{t("balance.pending")}</span>
+            <Money value={balance.pending} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
 export function CompanyHome() {
-  const { t, me } = useApp();
+  const { t } = useApp();
   const nav = useNavigate();
   const state = useLoad<{ balance: Balance; active_orders: Order[] }>("/api/home");
   return (
     <Layout title={t("nav.home")}>
-      <Card className="company-chip">
-        <span className="row-icon">
-          <ServiceIcon name="network" />
-        </span>
-        <div>
-          <div className="strong">{me?.company?.name}</div>
-          <div className="small muted">{t("common.company_admin")}</div>
-        </div>
-      </Card>
       <Async state={state}>
         {(data) => (
           <div className="grid-2">

@@ -4,6 +4,10 @@
   "months_short": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
   "weekdays": "Mo,Tu,We,Th,Fr,Sa,Su",
 
+  "greet.morning": "Good morning",
+  "greet.day": "Good afternoon",
+  "greet.evening": "Good evening",
+
   "nav.home": "Home",
   "nav.services": "Services",
   "nav.orders": "Orders",
@@ -216,6 +220,9 @@
 
   "auth.welcome_title": "A private IT services platform",
   "auth.welcome_text": "DarkSpace works only with partner companies under contract. Sign in with your login or send an access request for your company.",
+  "auth.f1": "Order a service in two taps",
+  "auth.f2": "Clear prices, payments and balance",
+  "auth.f3": "Work calendar and full history",
   "auth.request_access": "Request access for a company",
   "auth.login": "Sign in with login",
   "auth.login_title": "Sign in",

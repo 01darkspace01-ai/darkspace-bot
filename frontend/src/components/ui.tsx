@@ -158,7 +158,12 @@ export function Button({
 export type Tone = "success" | "warning" | "danger" | "info" | "primary" | "purple" | "neutral";
 
 export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={`badge badge-${tone}`}>{children}</span>;
+  return (
+    <span className={`badge badge-${tone}`}>
+      <i className="badge-dot" />
+      {children}
+    </span>
+  );
 }
 
 const WORK_TONE: Record<WorkStatus, Tone> = {
@@ -230,7 +235,7 @@ export function Empty({ text, icon }: { text: string; icon?: ReactNode }) {
 /** Renders loading / error / content for a useLoad result. */
 export function Async<T>({ state, children }: { state: { data: T | null; error: string | null; reload(): void }; children: (data: T) => ReactNode }) {
   if (state.error && !state.data) return <ErrorBox code={state.error} retry={state.reload} />;
-  if (!state.data) return <Loader />;
+  if (!state.data) return <Skeleton />;
   return <>{children(state.data)}</>;
 }
 
@@ -384,6 +389,45 @@ export function Files({ files }: { files: FileInfo[] }) {
     <div className="thumbs">
       {files.map((f) => (
         <FileThumb key={f.id} file={f} />
+      ))}
+    </div>
+  );
+}
+
+// ---- money & decoration ------------------------------------------------------------------
+
+/** Amount with a lighter currency label: 5 000 000 сум */
+export function Money({ value, className = "" }: { value: number | null | undefined; className?: string }) {
+  const { t } = useApp();
+  const n = Math.round(value || 0)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return (
+    <span className={`money ${className}`}>
+      {n}
+      <span className="cur">{t("currency")}</span>
+    </span>
+  );
+}
+
+/** Orbit line-art from the logo, used on dark brand surfaces. */
+export function OrbitArt() {
+  return (
+    <svg className="orbit-art" viewBox="0 0 400 240" fill="none" aria-hidden="true">
+      <circle cx="318" cy="64" r="70" stroke="currentColor" strokeWidth="1.5" />
+      <ellipse cx="318" cy="64" rx="150" ry="44" transform="rotate(-24 318 64)" stroke="currentColor" strokeWidth="1.5" />
+      <ellipse cx="318" cy="64" rx="215" ry="70" transform="rotate(-24 318 64)" stroke="currentColor" strokeWidth="1" strokeDasharray="2 7" />
+      <circle cx="196" cy="128" r="4" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="skeleton-wrap" aria-busy="true">
+      <div className="sk sk-hero" />
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="sk sk-row" />
       ))}
     </div>
   );

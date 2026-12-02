@@ -23,7 +23,7 @@ import { CalendarView } from "../components/CalendarView";
 import { IncomeChart } from "../components/Chart";
 import { Layout } from "../components/Layout";
 import { OrderRow } from "../components/OrderRow";
-import { Async, Badge, Button, Card, Empty, Field, Files, Row, Section, Segmented, Sheet, useAction, useLoad } from "../components/ui";
+import { Async, Badge, Button, Card, Empty, Field, Files, Money, Row, Section, Segmented, Sheet, useAction, useLoad } from "../components/ui";
 import { fmtDate, fmtDateTime, money } from "../format";
 import { confirmDialog } from "../tg";
 import { ReceiptRow } from "./Orders";
@@ -43,8 +43,8 @@ export function DashboardPage() {
           <>
             <div className="stats">
               <Stat icon={<Building2 size={22} />} label={t("dash.active_companies")} value={String(d.active_companies)} onClick={() => nav("/companies")} />
-              <Stat icon={<Wallet size={22} />} tone="danger" label={t("dash.total_debt")} value={money(d.total_debt, t)} />
-              <Stat icon={<HandCoins size={22} />} tone="success" label={t("dash.received_month")} value={money(d.received_month, t)} />
+              <Stat icon={<Wallet size={22} />} tone="danger" label={t("dash.total_debt")} value={<Money value={d.total_debt} />} />
+              <Stat icon={<HandCoins size={22} />} tone="success" label={t("dash.received_month")} value={<Money value={d.received_month} />} />
               <Stat icon={<AlertTriangle size={22} />} tone="warning" label={t("dash.attention")} value={String(d.attention_count)} />
             </div>
 
@@ -125,7 +125,7 @@ export function DashboardPage() {
   );
 }
 
-function Stat({ icon, label, value, tone = "primary", onClick }: { icon: React.ReactNode; label: string; value: string; tone?: string; onClick?: () => void }) {
+function Stat({ icon, label, value, tone = "primary", onClick }: { icon: React.ReactNode; label: string; value: React.ReactNode; tone?: string; onClick?: () => void }) {
   return (
     <Card className="stat" onClick={onClick}>
       <span className={`stat-icon tone-${tone}`}>{icon}</span>
