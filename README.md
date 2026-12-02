@@ -43,5 +43,5 @@ cd backend && ../.venv/bin/uvicorn app.main:app --reload
 1. Neon: создать проект (регион Frankfurt), скопировать connection string.
 2. Render → **New → Blueprint** → репозиторий `darkspace-bot` (создаст сервис `darkspace`).
 3. В Environment сервиса заполнить `DATABASE_URL` (строка Neon), `BOT_TOKEN`, `PUBLIC_URL` (адрес сервиса, `https://….onrender.com`). `ADMIN_IDS` уже в `render.yaml`.
-3. После деплоя бот сам выставит описание, команды, кнопку меню и webhook.
-4. Картинки бота — по инструкции [`docs/BOTFATHER.md`](docs/BOTFATHER.md).
+4. После деплоя бот сам выставит описание, команды, кнопку меню и webhook.
+5. Картинки бота — по инструкции [`docs/BOTFATHER.md`](docs/BOTFATHER.md).
