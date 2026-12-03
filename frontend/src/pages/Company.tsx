@@ -1,29 +1,27 @@
-import { Code2, Network, PlusCircle, ShieldCheck, Sparkles, Wallet } from "lucide-react";
+import { Code2, Network, PlusCircle, ShieldCheck, Sparkles } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, type Balance, type Order, type Service } from "../api";
 import { useApp } from "../app";
 import { Layout } from "../components/Layout";
 import { OrderRow } from "../components/OrderRow";
-import { Async, Button, Card, Empty, Field, FilePicker, Money, OrbitArt, Section, Segmented, ServiceIcon, useAction, useLoad } from "../components/ui";
+import { Async, Button, Card, Empty, Field, FilePicker, Money, Section, Segmented, ServiceIcon, useAction, useLoad } from "../components/ui";
 
 export function BalanceCard({ balance }: { balance: Balance }) {
-  const { t } = useApp();
+  const { t, me } = useApp();
   const paidPct = balance.ordered ? Math.min(100, Math.round((balance.paid / balance.ordered) * 100)) : 0;
   const over = balance.overpaid > 0;
   return (
-    <div className="hero-card">
-      <OrbitArt />
-      <div className="hero-label">
-        <Wallet size={16} /> {over ? t("balance.overpaid") : t("balance.debt")}
-      </div>
-      <div className={`hero-amount ${!over && balance.debt > 0 ? "is-debt" : "is-ok"}`}>
+    <section className="balance">
+      <div className="balance-company">{me?.company?.name}</div>
+      <div className="balance-label">{over ? t("balance.overpaid") : t("balance.debt")}</div>
+      <div className={`balance-amount ${!over && balance.debt > 0 ? "text-danger" : "text-success"}`}>
         <Money value={over ? balance.overpaid : balance.debt} />
       </div>
-      <div className="hero-progress">
+      <div className="progress">
         <div style={{ width: `${paidPct}%` }} />
       </div>
-      <div className="hero-split">
+      <div className="balance-split">
         <div>
           <span>{t("balance.ordered")}</span>
           <Money value={balance.ordered} />
@@ -39,7 +37,7 @@ export function BalanceCard({ balance }: { balance: Balance }) {
           </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 

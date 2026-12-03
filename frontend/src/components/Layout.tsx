@@ -20,11 +20,6 @@ import { useApp } from "../app";
 import { haptic, tg } from "../tg";
 import { Logo, LogoMark } from "./Logo";
 
-function greetingKey() {
-  const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", hour12: false }).format(new Date()));
-  return h < 5 ? "greet.evening" : h < 12 ? "greet.morning" : h < 18 ? "greet.day" : "greet.evening";
-}
-
 function initials(name?: string | null) {
   const words = (name || "?").replace(/["«»]/g, "").replace(/^(ООО|OOO|АО|ИП|MChJ|LLC)\s+/i, "").split(/\s+/);
   return ((words[0]?.[0] || "") + (words[1]?.[0] || "")).toUpperCase() || "?";
@@ -140,8 +135,11 @@ export function Layout({ title, children, actions }: { title?: string; children:
           <div className="topbar-title">
             {pathname === "/" ? (
               <>
-                <div className="eyebrow">{t(greetingKey())}</div>
-                <h1>{admin ? "DarkSpace" : me?.company?.name}</h1>
+                <span className="brand-title mobile-only">
+                  <LogoMark size={26} />
+                  <span>DARKSPACE</span>
+                </span>
+                <h1 className="desktop-only">{title}</h1>
               </>
             ) : (
               <h1>{title}</h1>

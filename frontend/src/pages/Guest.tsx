@@ -5,7 +5,7 @@ import { api } from "../api";
 import { useApp } from "../app";
 import { Bare } from "../components/Layout";
 import { LogoMark } from "../components/Logo";
-import { Button, Card, Field, FilePicker, OrbitArt, useAction } from "../components/ui";
+import { Button, Card, Field, FilePicker, useAction } from "../components/ui";
 import { LanguageSwitch } from "./Settings";
 
 export function Welcome() {
@@ -30,11 +30,7 @@ export function Welcome() {
 
   return (
     <Bare>
-      <div className="welcome-hero">
-        <OrbitArt />
-        <span className="welcome-mark">
-          <LogoMark size={44} />
-        </span>
+      <div className="welcome">
         <h2>{t("auth.welcome_title")}</h2>
         <p>{t("auth.welcome_text")}</p>
       </div>

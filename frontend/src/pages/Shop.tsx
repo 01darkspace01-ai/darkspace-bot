@@ -67,29 +67,27 @@ export function ShopPage() {
                 const qty = cart[p.id] || 0;
                 const out = p.stock <= 0;
                 return (
-                  <Card key={p.id} className={`product ${out ? "is-out" : ""}`}>
+                  <div key={p.id} className={`product ${out ? "is-out" : ""}`}>
                     <ProductImage product={p} />
                     <div className="product-body">
-                      <div className="product-name">{p.name[lang]}</div>
-                      {p.description[lang] && <div className="small muted product-desc">{p.description[lang]}</div>}
-                      <div className="product-foot">
-                        <div>
-                          <Money value={p.price} className="product-price" />
-                          <div className={`small ${out ? "text-danger" : "muted"}`}>
-                            {out ? t("shop.out") : t("shop.in_stock", { n: p.stock })}
-                          </div>
-                        </div>
-                        {!out &&
-                          (qty ? (
+                      <Money value={p.price} className="product-price" />
+                      <div className="product-name clamp2">{p.name[lang]}</div>
+                      <div className={`small ${out ? "text-danger" : "muted"}`}>
+                        {out ? t("shop.out") : t("shop.in_stock", { n: p.stock })}
+                      </div>
+                      {!out && (
+                        <div className="product-foot">
+                          {qty ? (
                             <Stepper value={qty} max={p.stock} onChange={(v) => setCartQty(p.id, Math.min(v, p.stock))} />
                           ) : (
-                            <button className="add-btn" onClick={() => { haptic(); setCartQty(p.id, 1); }} aria-label={t("shop.add")}>
-                              <Plus size={20} />
+                            <button className="add-btn" onClick={() => { haptic(); setCartQty(p.id, 1); }}>
+                              {t("shop.add")}
                             </button>
-                          ))}
-                      </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </Card>
+                  </div>
                 );
               })}
             </div>

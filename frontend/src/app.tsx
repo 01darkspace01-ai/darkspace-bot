@@ -66,8 +66,7 @@ function effectiveTheme(theme: Theme): "light" | "dark" {
 export function applyTheme(theme: Theme) {
   const eff = effectiveTheme(theme);
   document.documentElement.dataset.theme = eff;
-  const bg = eff === "dark" ? "#0A0F1C" : "#F3F5F9";
-  setTelegramColors(bg, bg);
+  setTelegramColors(eff === "dark" ? "#181A20" : "#FFFFFF", eff === "dark" ? "#0F1115" : "#F2F3F5");
 }
 
 function guessLang(): Lang {

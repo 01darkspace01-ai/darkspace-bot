@@ -174,10 +174,7 @@ export type Tone = "success" | "warning" | "danger" | "info" | "primary" | "purp
 
 export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span className={`badge badge-${tone}`}>
-      <i className="badge-dot" />
-      {children}
-    </span>
+    <span className={`badge badge-${tone}`}>{children}</span>
   );
 }
 
@@ -408,18 +405,6 @@ export function Money({ value, className = "" }: { value: number | null | undefi
       {n}
       <span className="cur">{t("currency")}</span>
     </span>
-  );
-}
-
-/** Orbit line-art from the logo, used on dark brand surfaces. */
-export function OrbitArt() {
-  return (
-    <svg className="orbit-art" viewBox="0 0 400 240" fill="none" aria-hidden="true">
-      <circle cx="318" cy="64" r="70" stroke="currentColor" strokeWidth="1.5" />
-      <ellipse cx="318" cy="64" rx="150" ry="44" transform="rotate(-24 318 64)" stroke="currentColor" strokeWidth="1.5" />
-      <ellipse cx="318" cy="64" rx="215" ry="70" transform="rotate(-24 318 64)" stroke="currentColor" strokeWidth="1" strokeDasharray="2 7" />
-      <circle cx="196" cy="128" r="4" fill="currentColor" />
-    </svg>
   );
 }
 
