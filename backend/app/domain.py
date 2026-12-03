@@ -17,8 +17,12 @@ from .models import (
     Company,
     CompanyStatus,
     Order,
+    OrderItem,
+    OrderKind,
     Payment,
     PaymentStatus,
+    PriceOffer,
+    Product,
     RequestStatus,
     Role,
     FileBlob,
@@ -31,7 +35,7 @@ from .models import (
     utcnow,
 )
 from .security import generate_login, generate_password, hash_password, verify_password
-from .storage import DB_PREFIX, save_bytes
+from .storage import DB_PREFIX, prepare_upload, save_bytes
 
 MAX_AMOUNT = 10**13  # 10 trillion so'm: guards against typos and overflow
 
@@ -121,10 +125,11 @@ def _store(uploads: list[Upload], **owner) -> list[StoredFile]:
     for up in uploads:
         if not up.data:
             continue
-        rel, mime = save_bytes(up.data, up.filename, up.mime)
-        f = StoredFile(path=rel, original_name=up.filename[:255] or "file", mime=mime, size=len(up.data), **owner)
+        data, name, mime = prepare_upload(up.data, up.filename, up.mime)
+        rel, mime = save_bytes(data, name, mime)
+        f = StoredFile(path=rel, original_name=name[:255] or "file", mime=mime, size=len(data), **owner)
         if rel.startswith(DB_PREFIX):
-            f.blob = FileBlob(data=up.data)
+            f.blob = FileBlob(data=data)
         out.append(f)
     return out
 
@@ -258,6 +263,8 @@ def _order_query():
         selectinload(Order.service),
         selectinload(Order.payments).selectinload(Payment.files),
         selectinload(Order.files),
+        selectinload(Order.items),
+        selectinload(Order.offers),
     )
 
 
@@ -282,6 +289,7 @@ async def create_order(
         raise DomainError("err.required")
     order = Order(
         company_id=company_id,
+        kind=OrderKind.SERVICE,
         service_id=service.id,
         description=description,
         urgency=Urgency.URGENT if urgency == Urgency.URGENT else Urgency.NORMAL,
@@ -296,19 +304,44 @@ async def create_order(
     return order
 
 
-async def set_price(session: AsyncSession, actor: Actor, order_id: int, price: int, comment: str | None) -> Order:
-    require_admin(actor)
-    order = await get_order(session, actor, order_id)
-    if order.work_status not in (WorkStatus.REVIEW, WorkStatus.PRICED):
-        raise DomainError("err.order_state", 409)
-    if not isinstance(price, int) or price <= 0 or price > MAX_AMOUNT:
+def _check_amount(amount) -> int:
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0 or amount > MAX_AMOUNT:
         raise DomainError("err.amount")
+    return amount
+
+
+def _close_open_offer(order: Order, result: str) -> None:
+    """Mark the latest still-open offer (the one being answered) with its outcome."""
+    for offer in reversed(order.offers):
+        if offer.result is None:
+            offer.result = result
+            return
+
+
+def _service_order(order: Order) -> Order:
+    if order.kind != OrderKind.SERVICE:
+        raise DomainError("err.order_state", 409)
+    return order
+
+
+async def set_price(session: AsyncSession, actor: Actor, order_id: int, price: int, comment: str | None) -> Order:
+    """DarkSpace names its price. From "negotiation" this is DarkSpace's counter-offer."""
+    require_admin(actor)
+    order = _service_order(await get_order(session, actor, order_id))
+    if order.work_status not in (WorkStatus.REVIEW, WorkStatus.PRICED, WorkStatus.NEGOTIATION):
+        raise DomainError("err.order_state", 409)
+    price = _check_amount(price)
+    counter = order.work_status == WorkStatus.NEGOTIATION
+    _close_open_offer(order, "countered")
+    comment = _clean(comment, 2000) or None
     order.price = price
-    order.admin_comment = _clean(comment, 2000) or None
+    order.admin_comment = comment
+    order.client_offer = None
     order.work_status = WorkStatus.PRICED
     order.price_set_at = utcnow()
+    order.offers.append(PriceOffer(by="admin", amount=price, comment=comment))
     await session.commit()
-    await notify.price_set(session, order)
+    await notify.price_set(session, order, counter=counter)
     return order
 
 
@@ -318,24 +351,93 @@ async def _company_order(session: AsyncSession, actor: Actor, order_id: int) -> 
 
 
 async def accept_price(session: AsyncSession, actor: Actor, order_id: int) -> Order:
-    order = await _company_order(session, actor, order_id)
+    order = _service_order(await _company_order(session, actor, order_id))
     if order.work_status != WorkStatus.PRICED:
         raise DomainError("err.order_state", 409)
+    _close_open_offer(order, "accepted")
     order.work_status = WorkStatus.IN_PROGRESS  # the debt appears now
     order.accepted_at = utcnow()
+    order.agreed_by = "client"
     await session.commit()
     await notify.price_accepted(session, order)
     return order
 
 
-async def decline_price(session: AsyncSession, actor: Actor, order_id: int) -> Order:
-    order = await _company_order(session, actor, order_id)
+async def counter_offer(session: AsyncSession, actor: Actor, order_id: int, amount: int, comment: str | None) -> Order:
+    """The client proposes their own price instead of DarkSpace's."""
+    order = _service_order(await _company_order(session, actor, order_id))
     if order.work_status != WorkStatus.PRICED:
         raise DomainError("err.order_state", 409)
+    amount = _check_amount(amount)
+    if amount == order.price:
+        raise DomainError("err.same_price")
+    _close_open_offer(order, "countered")
+    comment = _clean(comment, 2000) or None
+    order.client_offer = amount
+    order.work_status = WorkStatus.NEGOTIATION
+    order.offers.append(PriceOffer(by="client", amount=amount, comment=comment))
+    await session.commit()
+    await notify.counter_offered(session, order, comment)
+    return order
+
+
+async def accept_counter(session: AsyncSession, actor: Actor, order_id: int) -> Order:
+    """DarkSpace agrees to the client's price."""
+    require_admin(actor)
+    order = _service_order(await get_order(session, actor, order_id))
+    if order.work_status != WorkStatus.NEGOTIATION or not order.client_offer:
+        raise DomainError("err.order_state", 409)
+    _close_open_offer(order, "accepted")
+    order.price = order.client_offer
+    order.client_offer = None
+    order.work_status = WorkStatus.IN_PROGRESS  # the debt appears now, at the agreed price
+    order.accepted_at = utcnow()
+    order.agreed_by = "admin"
+    await session.commit()
+    await notify.counter_accepted(session, order)
+    return order
+
+
+async def decline_price(session: AsyncSession, actor: Actor, order_id: int) -> Order:
+    order = _service_order(await _company_order(session, actor, order_id))
+    if order.work_status != WorkStatus.PRICED:
+        raise DomainError("err.order_state", 409)
+    _close_open_offer(order, "declined")
     order.work_status = WorkStatus.CANCELLED
     order.cancelled_at = utcnow()
+    order.cancelled_by = "client"
     await session.commit()
     await notify.price_declined(session, order)
+    return order
+
+
+async def cancel_order(session: AsyncSession, actor: Actor, order_id: int, reason: str | None) -> Order:
+    """Admin: cancel a request that is still being agreed (or a shop order, returning stock).
+    Client: withdraw a shop order that DarkSpace has not confirmed yet."""
+    order = await get_order(session, actor, order_id)
+    if actor.is_main_admin:
+        allowed = (WorkStatus.REVIEW, WorkStatus.PRICED, WorkStatus.NEGOTIATION)
+        if order.kind == OrderKind.PRODUCT:
+            allowed = (WorkStatus.REVIEW, WorkStatus.IN_PROGRESS)
+        by = "admin"
+    else:
+        require_company(actor)
+        if order.kind != OrderKind.PRODUCT:
+            raise DomainError("err.order_state", 409)
+        allowed = (WorkStatus.REVIEW,)
+        by = "client"
+    if order.work_status not in allowed:
+        raise DomainError("err.order_state", 409)
+    if order.stock_taken:
+        await _return_stock(session, order)
+    _close_open_offer(order, "declined")
+    order.work_status = WorkStatus.CANCELLED
+    order.cancelled_at = utcnow()
+    order.cancelled_by = by
+    order.cancel_reason = _clean(reason, 1000) or None
+    order.client_offer = None
+    await session.commit()
+    await notify.order_cancelled(session, order)
     return order
 
 
@@ -372,6 +474,111 @@ async def confirm_done(session: AsyncSession, actor: Actor, order_id: int, ok: b
     return order
 
 
+# --- shop ---------------------------------------------------------------------------------
+
+MAX_QTY = 10_000
+
+
+async def create_shop_order(session: AsyncSession, actor: Actor, items: list[tuple[int, int]], comment: str | None) -> Order:
+    """Cart checkout. Prices are fixed: the total is known at once; stock is checked now and
+    taken when DarkSpace confirms the order."""
+    company_id = require_company(actor)
+    wanted: dict[int, int] = {}
+    for product_id, qty in items:
+        if not isinstance(qty, int) or qty <= 0 or qty > MAX_QTY:
+            raise DomainError("err.qty")
+        wanted[product_id] = wanted.get(product_id, 0) + qty
+    if not wanted:
+        raise DomainError("err.cart_empty")
+    products = {p.id: p for p in (await session.scalars(select(Product).where(Product.id.in_(wanted)))).all()}
+    order = Order(company_id=company_id, kind=OrderKind.PRODUCT, description=_clean(comment, 2000),
+                  work_status=WorkStatus.REVIEW)
+    total = 0
+    for product_id, qty in wanted.items():
+        p = products.get(product_id)
+        if p is None or not p.is_active:
+            raise DomainError("err.product_unavailable", 409)
+        if qty > p.stock:
+            raise DomainError("err.stock", 409)
+        total += p.price * qty
+        order.items.append(OrderItem(product_id=p.id, icon=p.icon, name_ru=p.name_ru, name_uz=p.name_uz,
+                                     name_en=p.name_en, price=p.price, qty=qty))
+    order.price = _check_amount(total)
+    session.add(order)
+    await session.commit()
+    order = await get_order(session, actor, order.id)
+    await notify.shop_order_created(session, order)
+    return order
+
+
+async def confirm_shop_order(session: AsyncSession, actor: Actor, order_id: int) -> Order:
+    """DarkSpace confirms the goods are available: stock is taken and the debt appears."""
+    require_admin(actor)
+    order = await get_order(session, actor, order_id)
+    if order.kind != OrderKind.PRODUCT or order.work_status != WorkStatus.REVIEW:
+        raise DomainError("err.order_state", 409)
+    ids = [i.product_id for i in order.items if i.product_id]
+    products = {p.id: p for p in (await session.scalars(
+        select(Product).where(Product.id.in_(ids or [0])).with_for_update())).all()}
+    for item in order.items:
+        p = products.get(item.product_id)
+        if p is None or p.stock < item.qty:
+            raise DomainError("err.stock", 409)
+    for item in order.items:
+        products[item.product_id].stock -= item.qty
+    order.stock_taken = True
+    order.work_status = WorkStatus.IN_PROGRESS
+    order.accepted_at = utcnow()
+    order.agreed_by = "client"
+    await session.commit()
+    await notify.shop_order_confirmed(session, order)
+    return order
+
+
+async def _return_stock(session: AsyncSession, order: Order) -> None:
+    ids = [i.product_id for i in order.items if i.product_id]
+    products = {p.id: p for p in (await session.scalars(select(Product).where(Product.id.in_(ids or [0])))).all()}
+    for item in order.items:
+        if item.product_id in products:
+            products[item.product_id].stock += item.qty
+    order.stock_taken = False
+
+
+async def save_product(session: AsyncSession, actor: Actor, product_id: int | None, data: dict,
+                       photo: Upload | None, remove_photo: bool = False) -> Product:
+    require_admin(actor)
+    if product_id is None:
+        product = Product(icon="package")
+        session.add(product)
+    else:
+        product = await session.get(Product, product_id)
+        if product is None:
+            raise DomainError("error.not_found", 404)
+    name_ru = _clean(data.get("name_ru"), 255)
+    if not name_ru:
+        raise DomainError("err.required")
+    product.name_ru = name_ru
+    product.name_uz = _clean(data.get("name_uz"), 255)
+    product.name_en = _clean(data.get("name_en"), 255)
+    for lang in ("ru", "uz", "en"):
+        setattr(product, f"description_{lang}", _clean(data.get(f"description_{lang}"), 2000))
+    product.price = _check_amount(data.get("price"))
+    stock = data.get("stock")
+    if not isinstance(stock, int) or stock < 0 or stock > 10**7:
+        raise DomainError("err.qty")
+    product.stock = stock
+    product.is_active = bool(data.get("is_active", True))
+    if remove_photo:
+        product.photo_file_id = None
+    if photo is not None and photo.data:
+        stored = _store([photo])
+        session.add_all(stored)
+        await session.flush()
+        product.photo_file_id = stored[0].id
+    await session.commit()
+    return product
+
+
 # --- payments ---------------------------------------------------------------------------
 
 async def create_payment(session: AsyncSession, actor: Actor, order_id: int, amount: int, receipt: Upload) -> Payment:
@@ -400,6 +607,7 @@ async def get_payment(session: AsyncSession, actor: Actor, payment_id: int) -> P
             selectinload(Payment.files),
             selectinload(Payment.order).selectinload(Order.service),
             selectinload(Payment.order).selectinload(Order.company),
+            selectinload(Payment.order).selectinload(Order.items),
         )
         .execution_options(populate_existing=True)
     )

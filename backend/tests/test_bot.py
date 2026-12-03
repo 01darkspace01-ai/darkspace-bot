@@ -77,3 +77,35 @@ async def test_start_language_and_quick_actions(client):
     await dp.feed_update(bot, cbq(CLIENT, f"acc_ok:{rid}"))
     assert any(type(c).__name__ == "AnswerCallbackQuery" and c.show_alert for c in bot.calls)
     await bot.session.close()
+
+
+async def test_counter_offer_through_bot_chat(client):
+    from app.main import dp
+    from test_flow import onboard
+
+    bot = FakeBot()
+    await onboard(client)
+    o = (await client.post("/api/orders", headers=auth(CLIENT), data={"service_id": 1, "description": "x"})).json()
+    await client.post(f"/api/orders/{o['id']}/price", headers=auth(ADMIN), json={"price": 25_000_000})
+
+    # client: "My price" -> types an amount with a comment
+    await dp.feed_update(bot, cbq(CLIENT, f"price_cnt:{o['id']}"))
+    await dp.feed_update(bot, msg(CLIENT, "сколько?"))  # not a number: asked again
+    await dp.feed_update(bot, msg(CLIENT, "20 000 000 бюджет ограничен"))
+    order = (await client.get(f"/api/orders/{o['id']}", headers=auth(CLIENT))).json()
+    assert order["work_status"] == "negotiation" and order["client_offer"] == 20_000_000
+    assert order["offers"][-1]["comment"] == "бюджет ограничен"
+
+    # admin: counter with own price via chat, then client accepts with the button
+    await dp.feed_update(bot, cbq(ADMIN, f"cnt_price:{o['id']}"))
+    await dp.feed_update(bot, msg(ADMIN, "22000000"))
+    await dp.feed_update(bot, cbq(CLIENT, f"price_ok:{o['id']}"))
+    order = (await client.get(f"/api/orders/{o['id']}", headers=auth(CLIENT))).json()
+    assert order["work_status"] == "in_progress" and order["price"] == 22_000_000
+
+    # shop: admin confirms from the bot button
+    mouse = (await client.get("/api/products", headers=auth(CLIENT))).json()[1]
+    s = (await client.post("/api/shop/orders", headers=auth(CLIENT), json={"items": [{"product_id": mouse["id"], "qty": 1}]})).json()
+    await dp.feed_update(bot, cbq(ADMIN, f"shop_ok:{s['id']}"))
+    assert (await client.get(f"/api/orders/{s['id']}", headers=auth(CLIENT))).json()["work_status"] == "in_progress"
+    await bot.session.close()

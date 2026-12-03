@@ -68,3 +68,36 @@ def generate_password(length: int = 10) -> str:
 
 def generate_login() -> str:
     return "ds" + "".join(secrets.choice(string.digits) for _ in range(6))
+
+
+# --- short-lived signed links to private files ------------------------------------------
+
+FILE_LINK_TTL = 10 * 60
+
+
+def _file_key() -> bytes:
+    from .config import get_settings
+
+    s = get_settings()
+    return hashlib.sha256(f"darkspace-files:{s.webhook_secret}:{s.bot_token}".encode()).digest()
+
+
+def _file_sig(file_id: int, expires: int) -> str:
+    return hmac.new(_file_key(), f"{file_id}:{expires}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def signed_file_url(f) -> str:
+    """Absolute URL valid for FILE_LINK_TTL seconds, bound to one file."""
+    from urllib.parse import quote
+
+    from .config import get_settings
+
+    expires = int(time.time()) + FILE_LINK_TTL
+    base = get_settings().public_url.rstrip("/")
+    return f"{base}/f/{f.id}/{quote(f.original_name or 'file')}?e={expires}&s={_file_sig(f.id, expires)}"
+
+
+def verify_file_signature(file_id: int, expires: int, sig: str) -> bool:
+    if expires < time.time():
+        return False
+    return hmac.compare_digest(_file_sig(file_id, expires), sig or "")

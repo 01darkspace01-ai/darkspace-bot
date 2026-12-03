@@ -19,7 +19,7 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
 
-from app.catalog import seed_services  # noqa: E402
+from app.catalog import seed_products, seed_services  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.security import sign_init_data  # noqa: E402
@@ -47,6 +47,7 @@ async def client():
         await conn.run_sync(Base.metadata.create_all)
     async with SessionLocal() as s:
         await seed_services(s)
+        await seed_products(s)
     notify.sent.clear()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         yield c

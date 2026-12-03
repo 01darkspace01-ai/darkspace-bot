@@ -1,6 +1,7 @@
 """Bot chat: /start with language choice, role-based welcome, quick-action buttons."""
 
 import logging
+import re
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart, StateFilter
@@ -13,7 +14,7 @@ from ..db import SessionLocal
 from ..domain import DomainError, ensure_profile, resolve_actor
 from ..i18n import LANGS, guess_lang, money, t
 from ..models import AccessRequest, Order, Payment, RequestStatus
-from ..notify import app_button, esc, kb
+from ..notify import app_button, esc, kb, title
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -25,6 +26,19 @@ LANG_LABELS = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "en"
 
 class Reason(StatesGroup):
     waiting = State()
+
+
+def parse_amount(text: str) -> tuple[int | None, str | None]:
+    """ "20 000 000 бюджет ограничен" -> (20000000, "бюджет ограничен") """
+    m = re.match(r"^\s*([\d][\d\s.,'’]*)(.*)$", text, re.S)
+    if not m:
+        return None, None
+    digits = re.sub(r"\D", "", m.group(1))
+    if not digits or len(digits) > 13:
+        return None, None
+    amount = int(digits)
+    comment = m.group(2).strip(" \n-—:,.") or None
+    return (amount if amount > 0 else None), comment
 
 
 def language_keyboard(suggested: str):
@@ -120,7 +134,7 @@ async def _finish(query: CallbackQuery, lang: str) -> None:
         pass
 
 
-@router.callback_query(F.data.regexp(r"^(acc_ok|pay_ok|price_ok|price_no|done_yes):\d+$"))
+@router.callback_query(F.data.regexp(r"^(acc_ok|pay_ok|price_ok|price_no|done_yes|cnt_ok|shop_ok):\d+$"))
 async def on_action(query: CallbackQuery) -> None:
     action, raw_id = query.data.split(":")
     obj_id = int(raw_id)
@@ -137,13 +151,17 @@ async def on_action(query: CallbackQuery) -> None:
                 await domain.decline_price(session, actor, obj_id)
             elif action == "done_yes":
                 await domain.confirm_done(session, actor, obj_id, True, None)
+            elif action == "cnt_ok":
+                await domain.accept_counter(session, actor, obj_id)
+            elif action == "shop_ok":
+                await domain.confirm_shop_order(session, actor, obj_id)
         except DomainError as e:
             await query.answer(t(actor.lang, e.code), show_alert=True)
             return
     await _finish(query, actor.lang)
 
 
-@router.callback_query(F.data.regexp(r"^(acc_no|pay_no|done_no):\d+$"))
+@router.callback_query(F.data.regexp(r"^(acc_no|pay_no|done_no|price_cnt|cnt_price|cnt_no|shop_no):\d+$"))
 async def on_ask_reason(query: CallbackQuery, state: FSMContext) -> None:
     action, raw_id = query.data.split(":")
     obj_id = int(raw_id)
@@ -163,11 +181,30 @@ async def on_ask_reason(query: CallbackQuery, state: FSMContext) -> None:
                 return
             prompt = t(lang, "ask.reject_payment", amount=money(pay.amount, lang))
         else:
-            order = await session.scalar(select(Order).where(Order.id == obj_id).options(selectinload(Order.service)))
-            if order is None or order.company_id != actor.company_id or order.work_status != "awaiting_confirmation":
+            order = await session.scalar(select(Order).where(Order.id == obj_id)
+                                         .options(selectinload(Order.service), selectinload(Order.items)))
+            # who may answer, and in which status
+            expected = {
+                "done_no": ("client", "awaiting_confirmation"),
+                "price_cnt": ("client", "priced"),
+                "cnt_price": ("admin", "negotiation"),
+                "cnt_no": ("admin", "negotiation"),
+                "shop_no": ("admin", "review"),
+            }[action]
+            owner_ok = actor.is_main_admin if expected[0] == "admin" else (
+                order is not None and order.company_id == actor.company_id)
+            if order is None or not owner_ok or order.work_status != expected[1]:
                 await query.answer(t(lang, "err.order_state"), show_alert=True)
                 return
-            prompt = t(lang, "ask.not_done", service=esc(order.service.name(lang)))
+            service = esc(title(order, lang))
+            if action == "done_no":
+                prompt = t(lang, "ask.not_done", service=service)
+            elif action == "price_cnt":
+                prompt = t(lang, "ask.counter_amount", service=service)
+            elif action == "cnt_price":
+                prompt = t(lang, "ask.admin_counter_amount", order=order.id, offer=money(order.client_offer, lang))
+            else:
+                prompt = t(lang, "ask.cancel_reason", order=order.id)
     await state.set_state(Reason.waiting)
     await state.update_data(action=action, obj_id=obj_id, chat_id=query.message.chat.id,
                             message_id=query.message.message_id)
@@ -195,6 +232,19 @@ async def on_reason(message: Message, state: FSMContext) -> None:
                 await domain.reject_access_request(session, actor, data["obj_id"], text)
             elif data["action"] == "pay_no":
                 await domain.reject_payment(session, actor, data["obj_id"], text)
+            elif data["action"] in ("price_cnt", "cnt_price"):
+                amount, comment = parse_amount(text)
+                if amount is None:
+                    await state.set_state(Reason.waiting)
+                    await state.update_data(**data)
+                    await message.answer(t(actor.lang, "ask.bad_amount") + "\n\n/cancel")
+                    return
+                if data["action"] == "price_cnt":
+                    await domain.counter_offer(session, actor, data["obj_id"], amount, comment)
+                else:
+                    await domain.set_price(session, actor, data["obj_id"], amount, comment)
+            elif data["action"] in ("cnt_no", "shop_no"):
+                await domain.cancel_order(session, actor, data["obj_id"], text)
             else:
                 await domain.confirm_done(session, actor, data["obj_id"], False, text)
         except DomainError as e:

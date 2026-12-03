@@ -13,7 +13,7 @@ function todayTashkent() {
 }
 
 export function CalendarView({ companyId, showCompany }: { companyId?: number | null; showCompany?: boolean }) {
-  const { t, serviceName } = useApp();
+  const { t, orderTitle } = useApp();
   const nav = useNavigate();
   const today = todayTashkent();
   const [ym, setYm] = useState({ y: today.y, m: today.m });
@@ -128,7 +128,7 @@ export function CalendarView({ companyId, showCompany }: { companyId?: number | 
                       </span>
                       <div className="grow">
                         <div className="strong">
-                          {e.type === "order" ? t("cal.order") : t("cal.payment")} · {serviceName(e.service_id)}
+                          {e.type === "order" ? t("cal.order") : t("cal.payment")} · {orderTitle(e)}
                         </div>
                         <div className="small muted">
                           {e.at.slice(11, 16)} · {t("order.number", { n: e.order_id })}
@@ -141,7 +141,7 @@ export function CalendarView({ companyId, showCompany }: { companyId?: number | 
                         ) : (
                           <>
                             {e.price ? <strong>{money(e.price, t)}</strong> : null}
-                            {e.work_status && <WorkBadge status={e.work_status} />}
+                            {e.work_status && <WorkBadge status={e.work_status} kind={e.kind} />}
                           </>
                         )}
                       </div>

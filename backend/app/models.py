@@ -32,7 +32,8 @@ class RequestStatus:
 
 class WorkStatus:
     REVIEW = "review"                      # Рассматривается
-    PRICED = "priced"                      # Цена назначена
+    PRICED = "priced"                      # Цена назначена (ход клиента)
+    NEGOTIATION = "negotiation"            # Торг: клиент предложил свою цену (ход DarkSpace)
     IN_PROGRESS = "in_progress"            # В работе
     CANCELLED = "cancelled"                # Отменён (клиент отказался от цены)
     AWAITING = "awaiting_confirmation"     # Ожидает подтверждения клиентом
@@ -40,7 +41,12 @@ class WorkStatus:
 
     # Statuses in which the order price counts towards the company's debt
     BILLABLE = (IN_PROGRESS, AWAITING, DONE)
-    ACTIVE = (REVIEW, PRICED, IN_PROGRESS, AWAITING)
+    ACTIVE = (REVIEW, PRICED, NEGOTIATION, IN_PROGRESS, AWAITING)
+
+
+class OrderKind:
+    SERVICE = "service"   # услуга: цена назначается и может обсуждаться
+    PRODUCT = "product"   # покупка в магазине: цена фиксированная
 
 
 class PaymentStatus:
@@ -152,8 +158,9 @@ class Order(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
-    service_id: Mapped[int] = mapped_column(ForeignKey("services.id"))
-    description: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(16), default=OrderKind.SERVICE, server_default=OrderKind.SERVICE)
+    service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id"))
+    description: Mapped[str] = mapped_column(Text, default="")
     urgency: Mapped[str] = mapped_column(String(10), default=Urgency.NORMAL)
     price: Mapped[int | None] = mapped_column(BigInteger)
     work_status: Mapped[str] = mapped_column(String(32), default=WorkStatus.REVIEW, index=True)
@@ -165,14 +172,79 @@ class Order(Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # client pressed "yes"
     decline_comment: Mapped[str | None] = mapped_column(Text)  # last "no, not done" comment
     admin_comment: Mapped[str | None] = mapped_column(Text)  # comment shown with the price
+    client_offer: Mapped[int | None] = mapped_column(BigInteger)  # client's counter-offer while negotiating
+    agreed_by: Mapped[str | None] = mapped_column(String(16))  # who accepted the final price: client / admin
+    cancelled_by: Mapped[str | None] = mapped_column(String(16))  # client / admin
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    stock_taken: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     company: Mapped[Company] = relationship()
-    service: Mapped[Service] = relationship()
+    service: Mapped[Service | None] = relationship()
+    items: Mapped[list["OrderItem"]] = relationship(order_by="OrderItem.id", cascade="all, delete-orphan")
+    offers: Mapped[list["PriceOffer"]] = relationship(order_by="PriceOffer.id", cascade="all, delete-orphan")
     payments: Mapped[list["Payment"]] = relationship(back_populates="order", order_by="Payment.id")
     files: Mapped[list["StoredFile"]] = relationship(
         primaryjoin="and_(StoredFile.order_id == Order.id, StoredFile.payment_id.is_(None))",
         viewonly=True,
     )
+
+
+class PriceOffer(Base):
+    """One step of price negotiation: DarkSpace's price or the client's counter-offer."""
+
+    __tablename__ = "price_offers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    by: Mapped[str] = mapped_column(String(16))  # admin / client
+    amount: Mapped[int] = mapped_column(BigInteger)
+    comment: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[str | None] = mapped_column(String(16))  # accepted / countered / declined
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Product(Base):
+    """Shop item managed by the main admin."""
+
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str | None] = mapped_column(String(64), unique=True)  # set for seeded items
+    icon: Mapped[str] = mapped_column(String(64), default="package")
+    name_ru: Mapped[str] = mapped_column(String(255))
+    name_uz: Mapped[str] = mapped_column(String(255), default="")
+    name_en: Mapped[str] = mapped_column(String(255), default="")
+    description_ru: Mapped[str] = mapped_column(Text, default="")
+    description_uz: Mapped[str] = mapped_column(Text, default="")
+    description_en: Mapped[str] = mapped_column(Text, default="")
+    price: Mapped[int] = mapped_column(BigInteger)
+    stock: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    photo_file_id: Mapped[int | None] = mapped_column(ForeignKey("files.id"))
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    def name(self, lang: str) -> str:
+        return getattr(self, f"name_{lang}", None) or self.name_ru
+
+
+class OrderItem(Base):
+    """A product line of a shop order; name and price are kept as they were at purchase time."""
+
+    __tablename__ = "order_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
+    icon: Mapped[str] = mapped_column(String(64), default="package")
+    name_ru: Mapped[str] = mapped_column(String(255))
+    name_uz: Mapped[str] = mapped_column(String(255), default="")
+    name_en: Mapped[str] = mapped_column(String(255), default="")
+    price: Mapped[int] = mapped_column(BigInteger)
+    qty: Mapped[int] = mapped_column(Integer)
+
+    def name(self, lang: str) -> str:
+        return getattr(self, f"name_{lang}", None) or self.name_ru
 
 
 class Payment(Base):

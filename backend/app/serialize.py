@@ -5,6 +5,7 @@ from datetime import datetime
 from .finance import Balance, order_paid, order_payment_status
 from .models import AccessRequest, Company, Order, Payment, Service, StoredFile
 from .queries import aware
+from .serialize_items import item_out
 
 
 def iso(dt: datetime | None) -> str | None:
@@ -41,9 +42,29 @@ def payment_out(p: Payment) -> dict:
     }
 
 
+def product_out(p) -> dict:
+    return {
+        "id": p.id,
+        "icon": p.icon,
+        "name": {"uz": p.name_uz or p.name_ru, "ru": p.name_ru, "en": p.name_en or p.name_ru},
+        "description": {"uz": p.description_uz or p.description_ru, "ru": p.description_ru,
+                        "en": p.description_en or p.description_ru},
+        "raw": {"name_ru": p.name_ru, "name_uz": p.name_uz, "name_en": p.name_en,
+                "description_ru": p.description_ru, "description_uz": p.description_uz,
+                "description_en": p.description_en},
+        "price": p.price,
+        "stock": p.stock,
+        "is_active": p.is_active,
+        "photo_id": p.photo_file_id,
+    }
+
+
 def order_out(o: Order, full: bool = False) -> dict:
     data = {
         "id": o.id,
+        "kind": o.kind,
+        "items": [item_out(i) for i in o.items],
+        "client_offer": o.client_offer,
         "company_id": o.company_id,
         "company": o.company.name if o.company else None,
         "service_id": o.service_id,
@@ -67,6 +88,11 @@ def order_out(o: Order, full: bool = False) -> dict:
             "confirmed_at": iso(o.confirmed_at),
             "files": [file_out(f) for f in o.files],
             "payments": [payment_out(p) for p in o.payments],
+            "offers": [{"by": x.by, "amount": x.amount, "comment": x.comment, "result": x.result,
+                        "at": iso(x.created_at)} for x in o.offers],
+            "agreed_by": o.agreed_by,
+            "cancelled_by": o.cancelled_by,
+            "cancel_reason": o.cancel_reason,
         })
     return data
 

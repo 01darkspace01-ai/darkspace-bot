@@ -1,6 +1,5 @@
 {
   "currency": "UZS",
-
   "bot.name": "DarkSpace Service",
   "bot.short_description": "DarkSpace IT services for partner companies: orders, payments and balances in one place. darkspace.uz",
   "bot.description": "DarkSpace — IT services for business 🛰\n\nNetworks, CCTV, IP telephony, information security, access control and development — for companies working with us under contract.\n\n• Order a service in two taps\n• Transparent price for every request\n• Payments, receipts and balance tracking\n• Work calendar and full history\n\nTap «Start» to sign in or request access for your company.",
@@ -8,17 +7,14 @@
   "cmd.app": "Open the app",
   "cmd.lang": "Change language",
   "menu.button": "Open",
-
   "lang.choose": "🌐 Tilni tanlang · Выберите язык · Choose language",
   "lang.suggested": "⭐ suggested by your Telegram language",
   "lang.saved": "Language: English 🇬🇧",
-
   "start.guest": "<b>Welcome to DarkSpace Service</b> 🛰\n\nDarkSpace is a private IT services platform for partner companies under contract:\n\n🌐 LAN, VPN, cloud PBX, IP telephony\n📹 CCTV, alarms, access control, smart barriers\n🛡 Information security\n💻 Websites, apps and Telegram bots\n\nIn the app you order services and see prices, payments, your balance and the work calendar — all in one place.\n\n<b>Access is for verified companies only.</b> If your company has a contract with DarkSpace, sign in with your login. If not, send a request and we will contact you.",
   "start.admin": "<b>DarkSpace · Main admin</b>\n\nAll companies, orders, receipts and finances are in the app.",
   "start.company": "<b>DarkSpace · {company}</b>\n\nOrder services and track statuses, payments and your balance in the app.",
   "start.blocked": "⛔ <b>Access closed.</b>\nYour company's contract with DarkSpace has been terminated. Contact DarkSpace: darkspace.uz",
   "start.pending": "⏳ Your access request for <b>{company}</b> is under review. We will let you know here.",
-
   "btn.request_access": "📝 Request access for a company",
   "btn.login": "🔑 Sign in with login",
   "btn.open_app": "🚀 Open the app",
@@ -32,7 +28,6 @@
   "btn.no": "❌ No",
   "btn.open_order": "📄 Open order",
   "btn.set_price": "💰 Set price",
-
   "ask.reject_access": "Write the reason for rejecting <b>{company}</b>:",
   "ask.reject_payment": "Write the reason for rejecting the {amount} receipt:",
   "ask.not_done": "Write what is wrong with «{service}»:",
@@ -41,7 +36,6 @@
   "error.generic": "⚠️ {error}",
   "error.forbidden": "Access denied",
   "error.not_found": "Not found",
-
   "work.review": "Under review",
   "work.priced": "Price set",
   "work.in_progress": "In progress",
@@ -50,7 +44,6 @@
   "work.done": "Completed",
   "urgency.urgent": "🔥 Urgent",
   "urgency.normal": "Normal",
-
   "n.access_request": "🆕 <b>New access request</b>\n\n🏢 {company}\nTIN: {inn}\nIndustry: {sphere}\nAddress: {address}\n👤 {contact}, {position}\n📞 {phone}\nDocuments: {files}",
   "n.new_order": "🟡 <b>New order #{order}</b>\n\n🏢 {company} ordered: <b>{service}</b>\nUrgency: {urgency}\n\n{description}",
   "n.price_accepted": "⚙️ {company} accepted the price <b>{price}</b> for «{service}» (order #{order}). Work is in progress.",
@@ -58,7 +51,6 @@
   "n.receipt": "🧾 <b>Receipt to review</b>\n\n🏢 {company}\nOrder #{order}: {service}\nAmount: <b>{amount}</b>\nDate: {date}",
   "n.not_done": "↩️ <b>{company}: work not completed</b>\nOrder #{order} «{service}» is back in progress.\n\nComment: {comment}",
   "n.confirmed_done": "✅ {company} confirmed completion of order #{order} «{service}».",
-
   "n.access_approved": "✅ <b>Access approved!</b>\n\n<b>{company}</b> is now connected to DarkSpace.\n\nLogin: <code>{login}</code>\nPassword: <code>{password}</code>\n\nThis Telegram account is already linked — just open the app. The login and password are for signing in from another account. Save them and delete this message.",
   "n.access_rejected": "❌ Access request for <b>{company}</b> was rejected.\nReason: {reason}",
   "n.price_set": "🔵 Price <b>{price}</b> has been set for «<b>{service}</b>» (order #{order}).{comment}\n\nAccept the price so we can start the work.",
@@ -69,7 +61,6 @@
   "n.restored": "✅ Access to DarkSpace for <b>{company}</b> has been restored.",
   "n.restored_new": "✅ Access to DarkSpace for <b>{company}</b> has been restored.\n\nNew login: <code>{login}</code>\nNew password: <code>{password}</code>",
   "n.comment": "\nComment: {comment}",
-
   "err.order_state": "This action is not available in the current order status",
   "err.request_state": "The request has already been processed",
   "err.payment_state": "The receipt has already been reviewed",
@@ -80,5 +71,27 @@
   "err.duplicate_request": "A request has already been sent and is under review",
   "err.file_too_large": "The file is too large",
   "err.file_type": "Only photos and PDF files are allowed",
-  "err.required": "Please fill in the required fields"
+  "err.required": "Please fill in the required fields",
+  "work.negotiation": "Negotiation",
+  "btn.counter_price": "💬 My price",
+  "btn.accept_amount": "✅ Accept client's price",
+  "btn.cancel_order": "✖️ Cancel order",
+  "n.price_countered": "🔵 DarkSpace offers a new price for «<b>{service}</b>» (order #{order}): <b>{price}</b>.{comment}\n\nAccept it, propose your own price or decline.",
+  "n.counter_offer": "🟠 <b>Negotiation on order #{order}</b>\n\n🏢 {company} offers <b>{offer}</b> instead of {price} for «{service}».{comment}",
+  "n.counter_accepted": "✅ DarkSpace accepted your price <b>{price}</b> for «{service}» (order #{order}). The work is in progress.",
+  "n.shop_order": "🛒 <b>Shop order #{order}</b>\n\n🏢 {company}\n{items}\n\nTotal: <b>{price}</b>{comment}",
+  "n.shop_confirmed": "✅ Order #{order} is confirmed.\n{items}\n\nAmount: <b>{price}</b>. We will let you know when it is delivered.",
+  "n.ask_received": "📦 Order #{order} has been delivered: {service}.\nDid you receive it?",
+  "n.cancelled_by_admin": "⛔ DarkSpace cancelled order #{order}: «{service}».{reason}",
+  "n.cancelled_by_client": "⛔ {company} cancelled order #{order}: «{service}».",
+  "n.reason": "\nReason: {reason}",
+  "ask.counter_amount": "Write your price for «{service}» as a number, e.g. <code>20 000 000</code>\nYou can add a comment after the amount.",
+  "ask.admin_counter_amount": "Write DarkSpace's price for order #{order} as a number (the client offers {offer}).",
+  "ask.cancel_reason": "Write the reason for cancelling order #{order}:",
+  "ask.bad_amount": "I could not read the amount. Write a number, e.g. 20 000 000",
+  "err.same_price": "That is the same price: just tap «Accept»",
+  "err.qty": "Invalid quantity",
+  "err.cart_empty": "The cart is empty",
+  "err.product_unavailable": "This product is no longer available",
+  "err.stock": "Not enough items in stock"
 }

@@ -22,7 +22,7 @@ interface TgWebApp {
     notificationOccurred(type: "error" | "success" | "warning"): void;
   };
   showConfirm?(message: string, cb: (ok: boolean) => void): void;
-  openLink?(url: string): void;
+  openLink?(url: string, options?: { try_instant_view?: boolean }): void;
   close(): void;
   version: string;
   isVersionAtLeast?(v: string): boolean;

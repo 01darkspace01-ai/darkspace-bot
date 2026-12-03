@@ -7,6 +7,7 @@ import { CompanyHome, NewOrder, ServicesPage } from "./pages/Company";
 import { Blocked, Login, OutsideTelegram, RequestAccess, Welcome } from "./pages/Guest";
 import { OrderDetail, OrdersPage } from "./pages/Orders";
 import { SettingsPage } from "./pages/Settings";
+import { AdminProductsPage, CartPage, ShopPage } from "./pages/Shop";
 import "./styles.css";
 import { initTelegram, startPath } from "./tg";
 
@@ -46,6 +47,7 @@ function Routed() {
         <Route path="/receipts" element={<ReceiptsPage />} />
         <Route path="/requests" element={<RequestsPage />} />
         <Route path="/more" element={<MorePage />} />
+        <Route path="/shop" element={<AdminProductsPage />} />
         {common}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
@@ -57,6 +59,8 @@ function Routed() {
       <Route path="/" element={<CompanyHome />} />
       <Route path="/services" element={<ServicesPage />} />
       <Route path="/order/:id" element={<NewOrder />} />
+      <Route path="/shop" element={<ShopPage />} />
+      <Route path="/cart" element={<CartPage />} />
       {common}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

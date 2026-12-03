@@ -50,6 +50,15 @@ export const api = {
   form<T>(path: string, form: FormData): Promise<T> {
     return fetch(path, { method: "POST", headers: headers(), body: form }).then((r) => handle<T>(r));
   },
+  /** Short-lived link that opens a private file outside the Mini App. */
+  fileLink(fileId: number): Promise<{ url: string }> {
+    return this.get<{ url: string }>(`/api/files/${fileId}/link`);
+  },
+  async blob(fileId: number): Promise<Blob> {
+    const res = await fetch(`/api/files/${fileId}`, { headers: headers() });
+    if (!res.ok) throw new ApiError("error.not_found", res.status);
+    return res.blob();
+  },
   /** Private files need the auth header, so they are fetched as blobs. */
   async blobUrl(fileId: number): Promise<string> {
     const res = await fetch(`/api/files/${fileId}`, { headers: headers() });
@@ -102,18 +111,59 @@ export interface Payment {
   reviewed_at: string | null;
   files: FileInfo[];
   company?: string;
-  service_id?: number;
+  service_id?: number | null;
+  kind?: OrderKind;
+  items?: OrderItem[];
   order_price?: number;
 }
 
-export type WorkStatus = "review" | "priced" | "in_progress" | "cancelled" | "awaiting_confirmation" | "done";
+export type WorkStatus = "review" | "priced" | "negotiation" | "in_progress" | "cancelled" | "awaiting_confirmation" | "done";
+export type OrderKind = "service" | "product";
+
+export interface OrderItem {
+  product_id: number | null;
+  icon: string;
+  qty: number;
+  price: number;
+  name: L10n;
+}
+
+/** Anything that names what an order is about (orders, calendar events, attention items). */
+export interface OrderRef {
+  kind?: OrderKind;
+  service_id?: number | null;
+  items?: OrderItem[];
+}
+
+export interface PriceOfferStep {
+  by: "admin" | "client";
+  amount: number;
+  comment: string | null;
+  result: "accepted" | "countered" | "declined" | null;
+  at: string;
+}
+
+export interface Product {
+  id: number;
+  icon: string;
+  name: L10n;
+  description: L10n;
+  raw: Record<string, string>;
+  price: number;
+  stock: number;
+  is_active: boolean;
+  photo_id: number | null;
+}
 export type PayStatus = "none" | "unpaid" | "checking" | "partial" | "paid";
 
-export interface Order {
+export interface Order extends OrderRef {
   id: number;
+  kind: OrderKind;
+  items: OrderItem[];
+  client_offer: number | null;
   company_id: number;
   company: string | null;
-  service_id: number;
+  service_id: number | null;
   urgency: "normal" | "urgent";
   price: number | null;
   work_status: WorkStatus;
@@ -131,6 +181,10 @@ export interface Order {
   confirmed_at?: string | null;
   files?: FileInfo[];
   payments?: Payment[];
+  offers?: PriceOfferStep[];
+  agreed_by?: "client" | "admin" | null;
+  cancelled_by?: "client" | "admin" | null;
+  cancel_reason?: string | null;
 }
 
 export interface Balance {
@@ -183,13 +237,13 @@ export interface AccessRequest {
   files: FileInfo[];
 }
 
-export interface AttentionItem {
-  type: "access_request" | "receipt" | "new_order" | "not_done";
+export interface AttentionItem extends OrderRef {
+  type: "access_request" | "receipt" | "new_order" | "not_done" | "negotiation" | "shop_order";
   id: number;
   order_id?: number;
   company: string;
-  amount?: number;
-  service_id?: number;
+  amount?: number | null;
+  service_id?: number | null;
   urgency?: string;
   at: string | null;
 }
@@ -206,12 +260,12 @@ export interface Dashboard {
   recent_orders: Order[];
 }
 
-export interface CalendarEvent {
+export interface CalendarEvent extends OrderRef {
   type: "order" | "payment";
   at: string;
   order_id: number;
   payment_id?: number;
-  service_id: number;
+  service_id: number | null;
   company_id: number;
   company: string;
   price?: number | null;

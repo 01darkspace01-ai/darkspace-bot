@@ -18,12 +18,15 @@ from ..models import (
     Order,
     Payment,
     PaymentStatus,
+    Product,
     RequestStatus,
     Service,
     StoredFile,
     TgProfile,
 )
-from ..serialize import company_out, file_out, order_out, payment_out, request_out, service_out
+from ..security import signed_file_url, verify_file_signature
+from ..serialize_items import item_out
+from ..serialize import company_out, file_out, order_out, payment_out, product_out, request_out, service_out
 from ..storage import read_bytes
 from .deps import current_actor, read_uploads
 
@@ -158,7 +161,7 @@ async def company_home(actor: Actor = Depends(current_actor), session: AsyncSess
     balance = await queries.company_balance(session, company_id)
     orders = (await session.scalars(
         select(Order).where(Order.company_id == company_id)
-        .options(selectinload(Order.company), selectinload(Order.payments))
+        .options(selectinload(Order.company), selectinload(Order.payments), selectinload(Order.items))
         .order_by(Order.created_at.desc())
     )).all()
     active = [o for o in orders if o.work_status in ("review", "priced", "in_progress", "awaiting_confirmation")]
@@ -170,7 +173,7 @@ async def company_home(actor: Actor = Depends(current_actor), session: AsyncSess
 @router.get("/orders")
 async def list_orders(status: str | None = None, company_id: int | None = None, payment: str | None = None,
                       actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
-    q = select(Order).options(selectinload(Order.company), selectinload(Order.payments)).order_by(Order.created_at.desc())
+    q = select(Order).options(selectinload(Order.company), selectinload(Order.payments), selectinload(Order.items)).order_by(Order.created_at.desc())
     if actor.is_main_admin:
         if company_id:
             q = q.where(Order.company_id == company_id)
@@ -259,7 +262,8 @@ async def create_payment(order_id: int, amount: int = Form(...), receipt: Upload
 async def list_payments(status: str | None = PaymentStatus.PENDING, company_id: int | None = None,
                         actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
     q = (select(Payment).options(selectinload(Payment.files),
-                                 selectinload(Payment.order).selectinload(Order.company))
+                                 selectinload(Payment.order).selectinload(Order.company),
+                                 selectinload(Payment.order).selectinload(Order.items))
          .order_by(Payment.uploaded_at.desc()))
     if actor.is_main_admin:
         if company_id:
@@ -273,6 +277,8 @@ async def list_payments(status: str | None = PaymentStatus.PENDING, company_id: 
         d = payment_out(p)
         d["company"] = p.order.company.name
         d["service_id"] = p.order.service_id
+        d["kind"] = p.order.kind
+        d["items"] = [item_out(i) for i in p.order.items]
         d["order_price"] = p.order.price
         out.append(d)
     return out
@@ -307,7 +313,7 @@ async def get_company(company_id: int, actor: Actor = Depends(current_actor), se
     attention = (await queries.attention_counts(session)).get(company_id, 0)
     orders = (await session.scalars(
         select(Order).where(Order.company_id == company_id)
-        .options(selectinload(Order.company), selectinload(Order.payments)).order_by(Order.created_at.desc())
+        .options(selectinload(Order.company), selectinload(Order.payments), selectinload(Order.items)).order_by(Order.created_at.desc())
     )).all()
     payments = (await session.scalars(
         select(Payment).where(Payment.company_id == company_id).options(selectinload(Payment.files))
@@ -364,7 +370,8 @@ async def admin_counts(actor: Actor = Depends(current_actor), session: AsyncSess
     receipts = await session.scalar(select(func.count()).select_from(Payment).where(Payment.status == PaymentStatus.PENDING))
     requests = await session.scalar(
         select(func.count()).select_from(AccessRequest).where(AccessRequest.status == RequestStatus.PENDING))
-    review = await session.scalar(select(func.count()).select_from(Order).where(Order.work_status == "review"))
+    review = await session.scalar(select(func.count()).select_from(Order)
+                                  .where(Order.work_status.in_(("review", "negotiation"))))
     return {"receipts": receipts or 0, "requests": requests or 0, "orders_review": review or 0}
 
 
@@ -394,21 +401,159 @@ async def calendar(year: int | None = None, month: int | None = None, company_id
     return data
 
 
+# --- price negotiation ------------------------------------------------------------------
+
+class CounterIn(BaseModel):
+    amount: int = Field(gt=0)
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/orders/{order_id}/counter")
+async def counter_offer(order_id: int, body: CounterIn, actor: Actor = Depends(current_actor),
+                        session: AsyncSession = Depends(get_session)):
+    await domain.counter_offer(session, actor, order_id, body.amount, body.comment)
+    return order_out(await domain.get_order(session, actor, order_id), full=True)
+
+
+@router.post("/orders/{order_id}/accept-counter")
+async def accept_counter(order_id: int, actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
+    return await _order_action(domain.accept_counter, order_id, actor, session)
+
+
+@router.post("/orders/{order_id}/cancel")
+async def cancel_order(order_id: int, body: ReasonIn, actor: Actor = Depends(current_actor),
+                       session: AsyncSession = Depends(get_session)):
+    await domain.cancel_order(session, actor, order_id, body.reason)
+    return order_out(await domain.get_order(session, actor, order_id), full=True)
+
+
+# --- shop -----------------------------------------------------------------------------------
+
+@router.get("/products")
+async def list_products(actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
+    if not actor.is_main_admin:
+        require_company(actor)
+    q = select(Product).order_by(Product.sort, Product.id)
+    if not actor.is_main_admin:
+        q = q.where(Product.is_active.is_(True))
+    return [product_out(p) for p in (await session.scalars(q)).all()]
+
+
+async def _save_product(product_id, name_ru, name_uz, name_en, description_ru, description_uz, description_en,
+                        price, stock, is_active, remove_photo, photo, actor, session):
+    uploads = await read_uploads([photo] if photo else None)
+    product = await domain.save_product(session, actor, product_id, {
+        "name_ru": name_ru, "name_uz": name_uz, "name_en": name_en,
+        "description_ru": description_ru, "description_uz": description_uz, "description_en": description_en,
+        "price": price, "stock": stock, "is_active": is_active,
+    }, uploads[0] if uploads else None, remove_photo)
+    return product_out(product)
+
+
+@router.post("/products")
+async def create_product(
+    name_ru: str = Form(...), name_uz: str = Form(""), name_en: str = Form(""),
+    description_ru: str = Form(""), description_uz: str = Form(""), description_en: str = Form(""),
+    price: int = Form(...), stock: int = Form(...), is_active: bool = Form(True),
+    photo: UploadFile | None = File(default=None),
+    actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session),
+):
+    return await _save_product(None, name_ru, name_uz, name_en, description_ru, description_uz, description_en,
+                               price, stock, is_active, False, photo, actor, session)
+
+
+@router.post("/products/{product_id}")
+async def update_product(
+    product_id: int,
+    name_ru: str = Form(...), name_uz: str = Form(""), name_en: str = Form(""),
+    description_ru: str = Form(""), description_uz: str = Form(""), description_en: str = Form(""),
+    price: int = Form(...), stock: int = Form(...), is_active: bool = Form(True), remove_photo: bool = Form(False),
+    photo: UploadFile | None = File(default=None),
+    actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session),
+):
+    return await _save_product(product_id, name_ru, name_uz, name_en, description_ru, description_uz, description_en,
+                               price, stock, is_active, remove_photo, photo, actor, session)
+
+
+class CartItemIn(BaseModel):
+    product_id: int
+    qty: int = Field(gt=0, le=10_000)
+
+
+class ShopOrderIn(BaseModel):
+    items: list[CartItemIn] = Field(min_length=1, max_length=100)
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/shop/orders")
+async def create_shop_order(body: ShopOrderIn, actor: Actor = Depends(current_actor),
+                            session: AsyncSession = Depends(get_session)):
+    order = await domain.create_shop_order(session, actor, [(i.product_id, i.qty) for i in body.items], body.comment)
+    return order_out(order, full=True)
+
+
+@router.post("/orders/{order_id}/approve")
+async def confirm_shop_order(order_id: int, actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
+    return await _order_action(domain.confirm_shop_order, order_id, actor, session)
+
+
 # --- files (private) --------------------------------------------------------------------
+
+async def _check_file_access(session: AsyncSession, actor: Actor, f: StoredFile) -> None:
+    if actor.is_main_admin:
+        return
+    if f.company_id is not None and f.company_id == actor.company_id:
+        return
+    # product photos are visible to every client with access
+    if actor.company_id is not None and await session.scalar(select(Product.id).where(Product.photo_file_id == f.id)):
+        return
+    raise DomainError("error.not_found", 404)
+
+
+def _file_response(f: StoredFile, data: bytes, cache: str) -> Response:
+    return Response(data, media_type=f.mime, headers={
+        "Cache-Control": cache,
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(f.original_name)}",
+        "X-Content-Type-Options": "nosniff",
+    })
+
 
 @router.get("/files/{file_id}")
 async def get_file(file_id: int, actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
     f = await session.get(StoredFile, file_id)
     if f is None:
         raise DomainError("error.not_found", 404)
-    if not actor.is_main_admin and (f.company_id is None or f.company_id != actor.company_id):
+    await _check_file_access(session, actor, f)
+    try:
+        data = await read_bytes(session, f)
+    except FileNotFoundError:
+        raise DomainError("error.not_found", 404)
+    return _file_response(f, data, "private, max-age=3600")
+
+
+@router.get("/files/{file_id}/link")
+async def file_link(file_id: int, actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
+    """A short-lived link that opens the file outside the Mini App (browser / system viewer),
+    because Telegram's in-app browser blocks downloads."""
+    f = await session.get(StoredFile, file_id)
+    if f is None:
+        raise DomainError("error.not_found", 404)
+    await _check_file_access(session, actor, f)
+    return {"url": signed_file_url(f)}
+
+
+public_router = APIRouter()
+
+
+@public_router.get("/f/{file_id}/{name}")
+async def signed_file(file_id: int, name: str, e: int, s: str, session: AsyncSession = Depends(get_session)):
+    if not verify_file_signature(file_id, e, s):
+        raise HTTPException(403, "error.forbidden")
+    f = await session.get(StoredFile, file_id)
+    if f is None:
         raise DomainError("error.not_found", 404)
     try:
         data = await read_bytes(session, f)
     except FileNotFoundError:
         raise DomainError("error.not_found", 404)
-    return Response(data, media_type=f.mime, headers={
-        "Cache-Control": "private, max-age=3600",
-        "Content-Disposition": f"inline; filename*=UTF-8''{quote(f.original_name)}",
-        "X-Content-Type-Options": "nosniff",
-    })
+    return _file_response(f, data, "private, no-store")

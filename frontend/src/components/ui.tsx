@@ -1,5 +1,12 @@
 import {
+  BatteryCharging,
   ChevronRight,
+  Headphones,
+  Keyboard,
+  Mouse,
+  Package,
+  ShoppingBag,
+  Webcam,
   CircleHelp,
   Cctv,
   Cloud,
@@ -24,6 +31,7 @@ import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, ty
 import { api, ApiError, type FileInfo, type PayStatus, type WorkStatus } from "../api";
 import { useApp } from "../app";
 import { haptic } from "../tg";
+import { FileViewer } from "./FileViewer";
 
 // ---- data loading ----------------------------------------------------------------
 
@@ -91,6 +99,13 @@ const ICONS: Record<string, LucideIcon> = {
   fingerprint: Fingerprint,
   construction: Construction,
   "circle-help": CircleHelp,
+  keyboard: Keyboard,
+  mouse: Mouse,
+  webcam: Webcam,
+  headphones: Headphones,
+  "battery-charging": BatteryCharging,
+  "shopping-bag": ShoppingBag,
+  package: Package,
 };
 
 export function ServiceIcon({ name, size = 22 }: { name: string; size?: number }) {
@@ -169,6 +184,7 @@ export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
 const WORK_TONE: Record<WorkStatus, Tone> = {
   review: "warning",
   priced: "info",
+  negotiation: "warning",
   in_progress: "primary",
   awaiting_confirmation: "purple",
   done: "success",
@@ -182,9 +198,10 @@ const PAY_TONE: Record<PayStatus, Tone> = {
   paid: "success",
 };
 
-export function WorkBadge({ status }: { status: WorkStatus }) {
+export function WorkBadge({ status, kind }: { status: WorkStatus; kind?: string }) {
   const { t } = useApp();
-  return <Badge tone={WORK_TONE[status]}>{t(`work.${status}`)}</Badge>;
+  const key = kind === "product" ? `work.p.${status}` : `work.${status}`;
+  return <Badge tone={WORK_TONE[status]}>{t(key)}</Badge>;
 }
 
 export function PayBadge({ status }: { status: PayStatus }) {
@@ -342,6 +359,7 @@ export function FileThumb({ file }: { file: FileInfo }) {
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);
   const isImage = file.mime.startsWith("image/") && !file.mime.includes("hei");
+  const isPdf = file.mime === "application/pdf";
   useEffect(() => {
     let revoke: string | null = null;
     if (isImage) {
@@ -355,30 +373,13 @@ export function FileThumb({ file }: { file: FileInfo }) {
     };
   }, [file.id, isImage]);
 
-  const openFile = async () => {
-    if (isImage) {
-      setOpen(true);
-      return;
-    }
-    const u = await api.blobUrl(file.id);
-    const a = document.createElement("a");
-    a.href = u;
-    a.download = file.name;
-    a.target = "_blank";
-    a.click();
-  };
-
   return (
     <>
-      <button type="button" className="thumb" onClick={openFile} title={file.name}>
+      <button type="button" className={`thumb ${isPdf ? "thumb-pdf" : ""}`} onClick={() => setOpen(true)} title={file.name}>
         {isImage && url && !broken ? <img src={url} alt="" onError={() => setBroken(true)} /> : <FileText size={22} />}
-        {!isImage && <span className="thumb-name">{file.name}</span>}
+        {!isImage && <span className="thumb-name">{isPdf ? "PDF" : file.name}</span>}
       </button>
-      {open && url && (
-        <div className="lightbox" onClick={() => setOpen(false)}>
-          <img src={url} alt={file.name} />
-        </div>
-      )}
+      {open && <FileViewer file={file} onClose={() => setOpen(false)} />}
     </>
   );
 }

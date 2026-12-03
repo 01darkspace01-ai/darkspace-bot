@@ -146,6 +146,23 @@ async def to_company(session: AsyncSession, company_id: int, event: str, render:
         await to_telegram(session, user.telegram_id, event, render)
 
 
+def title(order: Order, lang: str) -> str:
+    """What the order is about: the service name, or the shop items."""
+    if order.service is not None:
+        return order.service.name(lang)
+    items = list(order.items)
+    text = ", ".join(f"{i.name(lang)} ×{i.qty}" for i in items[:3])
+    return text + (" …" if len(items) > 3 else "")
+
+
+def items_list(order: Order, lang: str) -> str:
+    return "\n".join(f"• {esc(i.name(lang))} × {i.qty} = {money(i.price * i.qty, lang)}" for i in order.items)
+
+
+def open_order(lang: str, order_id: int):
+    return app_button(lang, f"/orders/{order_id}", "btn.open_order")
+
+
 # --- events: to main admins -----------------------------------------------------------
 
 async def access_request_created(session: AsyncSession, req: AccessRequest, files_count: int) -> None:
@@ -164,17 +181,41 @@ async def access_request_created(session: AsyncSession, req: AccessRequest, file
 async def order_created(session: AsyncSession, order: Order) -> None:
     def render(lang):
         text = t(lang, "n.new_order", order=order.id, company=esc(order.company.name),
-                 service=esc(order.service.name(lang)), urgency=t(lang, f"urgency.{order.urgency}"),
+                 service=esc(title(order, lang)), urgency=t(lang, f"urgency.{order.urgency}"),
                  description=esc(order.description[:1500]))
         return text, kb([app_button(lang, f"/orders/{order.id}", "btn.set_price")])
 
     await to_admins(session, "new_order", render, extra_files=list(order.files))
 
 
+async def counter_offered(session: AsyncSession, order: Order, comment: str | None) -> None:
+    def render(lang):
+        c = t(lang, "n.comment", comment=esc(comment)) if comment else ""
+        text = t(lang, "n.counter_offer", company=esc(order.company.name), service=esc(title(order, lang)),
+                 order=order.id, offer=money(order.client_offer, lang), price=money(order.price, lang), comment=c)
+        return text, kb([cb(lang, "btn.accept_amount", f"cnt_ok:{order.id}")],
+                        [cb(lang, "btn.counter_price", f"cnt_price:{order.id}"),
+                         cb(lang, "btn.cancel_order", f"cnt_no:{order.id}")],
+                        [open_order(lang, order.id)])
+
+    await to_admins(session, "counter_offer", render)
+
+
+async def shop_order_created(session: AsyncSession, order: Order) -> None:
+    def render(lang):
+        c = t(lang, "n.comment", comment=esc(order.description)) if order.description else ""
+        text = t(lang, "n.shop_order", order=order.id, company=esc(order.company.name),
+                 items=items_list(order, lang), price=money(order.price, lang), comment=c)
+        return text, kb([cb(lang, "btn.confirm", f"shop_ok:{order.id}"), cb(lang, "btn.cancel_order", f"shop_no:{order.id}")],
+                        [open_order(lang, order.id)])
+
+    await to_admins(session, "shop_order", render)
+
+
 async def price_accepted(session: AsyncSession, order: Order) -> None:
     def render(lang):
         return (t(lang, "n.price_accepted", company=esc(order.company.name), price=money(order.price, lang),
-                  service=esc(order.service.name(lang)), order=order.id),
+                  service=esc(title(order, lang)), order=order.id),
                 kb([app_button(lang, f"/orders/{order.id}", "btn.open_order")]))
 
     await to_admins(session, "price_accepted", render)
@@ -183,7 +224,7 @@ async def price_accepted(session: AsyncSession, order: Order) -> None:
 async def price_declined(session: AsyncSession, order: Order) -> None:
     def render(lang):
         return (t(lang, "n.price_declined", company=esc(order.company.name), price=money(order.price, lang),
-                  service=esc(order.service.name(lang)), order=order.id),
+                  service=esc(title(order, lang)), order=order.id),
                 kb([app_button(lang, f"/orders/{order.id}", "btn.open_order")]))
 
     await to_admins(session, "price_declined", render)
@@ -195,7 +236,7 @@ async def receipt_uploaded(session: AsyncSession, payment: Payment) -> None:
 
     def render(lang):
         text = t(lang, "n.receipt", company=esc(order.company.name), order=order.id,
-                 service=esc(order.service.name(lang)), amount=money(payment.amount, lang),
+                 service=esc(title(order, lang)), amount=money(payment.amount, lang),
                  date=fmt_dt(payment.uploaded_at))
         return text, kb([cb(lang, "btn.confirm", f"pay_ok:{payment.id}"), cb(lang, "btn.reject", f"pay_no:{payment.id}")],
                         [app_button(lang, f"/orders/{order.id}", "btn.open_order")])
@@ -206,7 +247,7 @@ async def receipt_uploaded(session: AsyncSession, payment: Payment) -> None:
 async def not_done(session: AsyncSession, order: Order) -> None:
     def render(lang):
         return (t(lang, "n.not_done", company=esc(order.company.name), order=order.id,
-                  service=esc(order.service.name(lang)), comment=esc(order.decline_comment)),
+                  service=esc(title(order, lang)), comment=esc(order.decline_comment)),
                 kb([app_button(lang, f"/orders/{order.id}", "btn.open_order")]))
 
     await to_admins(session, "not_done", render)
@@ -215,7 +256,7 @@ async def not_done(session: AsyncSession, order: Order) -> None:
 async def confirmed_done(session: AsyncSession, order: Order) -> None:
     def render(lang):
         return (t(lang, "n.confirmed_done", company=esc(order.company.name), order=order.id,
-                  service=esc(order.service.name(lang))), None)
+                  service=esc(title(order, lang))), None)
 
     await to_admins(session, "confirmed_done", render)
 
@@ -237,21 +278,55 @@ async def access_rejected(session: AsyncSession, req: AccessRequest) -> None:
     await to_telegram(session, req.telegram_id, "access_rejected", render)
 
 
-async def price_set(session: AsyncSession, order: Order) -> None:
+async def price_set(session: AsyncSession, order: Order, counter: bool = False) -> None:
     def render(lang):
         comment = t(lang, "n.comment", comment=esc(order.admin_comment)) if order.admin_comment else ""
-        text = t(lang, "n.price_set", service=esc(order.service.name(lang)), order=order.id,
+        key = "n.price_countered" if counter else "n.price_set"
+        text = t(lang, key, service=esc(title(order, lang)), order=order.id,
                  price=money(order.price, lang), comment=comment)
-        return text, kb([cb(lang, "btn.accept_price", f"price_ok:{order.id}"),
+        return text, kb([cb(lang, "btn.accept_price", f"price_ok:{order.id}")],
+                        [cb(lang, "btn.counter_price", f"price_cnt:{order.id}"),
                          cb(lang, "btn.decline_price", f"price_no:{order.id}")],
-                        [app_button(lang, f"/orders/{order.id}", "btn.open_order")])
+                        [open_order(lang, order.id)])
 
     await to_company(session, order.company_id, "price_set", render)
 
 
+async def counter_accepted(session: AsyncSession, order: Order) -> None:
+    def render(lang):
+        return (t(lang, "n.counter_accepted", service=esc(title(order, lang)), order=order.id,
+                  price=money(order.price, lang)), kb([open_order(lang, order.id)]))
+
+    await to_company(session, order.company_id, "counter_accepted", render)
+
+
+async def shop_order_confirmed(session: AsyncSession, order: Order) -> None:
+    def render(lang):
+        return (t(lang, "n.shop_confirmed", order=order.id, price=money(order.price, lang), items=items_list(order, lang)),
+                kb([open_order(lang, order.id)]))
+
+    await to_company(session, order.company_id, "shop_confirmed", render)
+
+
+async def order_cancelled(session: AsyncSession, order: Order) -> None:
+    def render(lang):
+        r = t(lang, "n.reason", reason=esc(order.cancel_reason)) if order.cancel_reason else ""
+        if order.cancelled_by == "admin":
+            text = t(lang, "n.cancelled_by_admin", service=esc(title(order, lang)), order=order.id, reason=r)
+            return text, kb([open_order(lang, order.id)])
+        return t(lang, "n.cancelled_by_client", company=esc(order.company.name), service=esc(title(order, lang)),
+                 order=order.id), kb([open_order(lang, order.id)])
+
+    if order.cancelled_by == "admin":
+        await to_company(session, order.company_id, "order_cancelled", render)
+    else:
+        await to_admins(session, "order_cancelled", render)
+
+
 async def ask_done(session: AsyncSession, order: Order) -> None:
     def render(lang):
-        return (t(lang, "n.ask_done", service=esc(order.service.name(lang)), order=order.id),
+        key = "n.ask_received" if order.kind == "product" else "n.ask_done"
+        return (t(lang, key, service=esc(title(order, lang)), order=order.id),
                 kb([cb(lang, "btn.yes", f"done_yes:{order.id}"), cb(lang, "btn.no", f"done_no:{order.id}")]))
 
     await to_company(session, order.company_id, "ask_done", render)

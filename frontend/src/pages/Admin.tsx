@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  Store,
   UserPlus,
   Wallet,
 } from "lucide-react";
@@ -138,29 +139,36 @@ function Stat({ icon, label, value, tone = "primary", onClick }: { icon: React.R
 }
 
 function AttentionRow({ item }: { item: AttentionItem }) {
-  const { t, serviceName } = useApp();
+  const { t, orderTitle } = useApp();
   const nav = useNavigate();
   const go = () => {
     if (item.type === "access_request") nav("/requests");
     else if (item.type === "receipt") nav("/receipts");
     else nav(`/orders/${item.order_id}`);
   };
-  const tone = item.type === "access_request" ? "purple" : item.type === "receipt" ? "info" : "warning";
+  const tone = {
+    access_request: "purple",
+    receipt: "info",
+    new_order: "warning",
+    not_done: "warning",
+    negotiation: "warning",
+    shop_order: "primary",
+  }[item.type] as "purple" | "info" | "warning" | "primary";
   const detail =
-    item.type === "receipt"
-      ? money(item.amount, t)
-      : item.type === "new_order" || item.type === "not_done"
-        ? serviceName(item.service_id)
-        : "";
+    item.type === "access_request"
+      ? ""
+      : item.type === "receipt"
+        ? money(item.amount, t)
+        : item.type === "negotiation"
+          ? `${orderTitle(item)} · ${money(item.amount, t)}`
+          : orderTitle(item);
   return (
     <Row onClick={go}>
       <div className="grow min0">
         <div className="strong ellipsis">{item.company}</div>
-        <div className="small muted ellipsis">
-          {[detail, item.at ? fmtDateTime(item.at) : ""].filter(Boolean).join(" · ")}
-        </div>
+        <div className="small muted ellipsis">{[detail, item.at ? fmtDateTime(item.at) : ""].filter(Boolean).join(" · ")}</div>
       </div>
-      <Badge tone={tone as "purple" | "info" | "warning"}>{t(`att.${item.type}`)}</Badge>
+      <Badge tone={tone}>{t(`att.${item.type}`)}</Badge>
     </Row>
   );
 }
@@ -653,6 +661,10 @@ export function MorePage() {
         <Row onClick={() => nav("/requests")}>
           <UserPlus size={20} className="text-primary" />
           <span className="grow strong">{t("nav.requests")}</span>
+        </Row>
+        <Row onClick={() => nav("/shop")}>
+          <Store size={20} className="text-primary" />
+          <span className="grow strong">{t("nav.shop")}</span>
         </Row>
         <Row onClick={() => nav("/calendar")}>
           <CalendarDays size={20} className="text-primary" />

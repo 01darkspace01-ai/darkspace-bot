@@ -32,6 +32,39 @@ def detect_mime(filename: str, declared: str | None, head: bytes) -> str:
 DB_PREFIX = "db:"
 
 
+def heic_to_jpeg(data: bytes) -> bytes | None:
+    """iPhone photos (HEIC) do not display in most browsers: store them as JPEG."""
+    try:
+        import io
+
+        from PIL import Image, ImageOps
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+        out = io.BytesIO()
+        img.convert("RGB").save(out, "JPEG", quality=88, optimize=True)
+        return out.getvalue()
+    except Exception:  # noqa: BLE001 - keep the original file if conversion fails
+        return None
+
+
+def prepare_upload(data: bytes, filename: str, declared_mime: str | None) -> tuple[bytes, str, str]:
+    """Validate an upload and normalise it. Returns (data, filename, mime)."""
+    settings = get_settings()
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise FileRejected("err.file_too_large")
+    mime = detect_mime(filename, declared_mime, data[:16])
+    if mime not in ALLOWED_MIME:
+        raise FileRejected("err.file_type")
+    if mime in ("image/heic", "image/heif"):
+        jpeg = heic_to_jpeg(data)
+        if jpeg:
+            stem = filename.rsplit(".", 1)[0] if "." in filename else filename
+            return jpeg, f"{stem or 'photo'}.jpg", "image/jpeg"
+    return data, filename, mime
+
+
 def save_bytes(data: bytes, filename: str, declared_mime: str | None = None) -> tuple[str, str]:
     """Validate and store bytes, return (path, mime). Raises FileRejected.
 

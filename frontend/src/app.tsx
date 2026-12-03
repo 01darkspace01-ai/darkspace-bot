@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, type Lang, type Me, type Service, type Theme } from "./api";
+import { api, type Lang, type Me, type OrderRef, type Service, type Theme } from "./api";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import uz from "./locales/uz.json";
@@ -7,6 +7,18 @@ import { setTelegramColors, tg } from "./tg";
 
 const DICTS: Record<Lang, Record<string, string>> = { uz, ru, en };
 const THEME_KEY = "ds-theme";
+const CART_KEY = "ds-cart";
+
+export type Cart = Record<number, number>; // product id -> quantity
+
+function readCart(): Cart {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CART_KEY) || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
 
 export type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -19,7 +31,12 @@ interface AppState {
   setLang(lang: Lang): void;
   setTheme(theme: Theme): void;
   reload(): Promise<void>;
-  serviceName(id: number | undefined): string;
+  serviceName(id: number | null | undefined): string;
+  orderTitle(ref: OrderRef): string;
+  orderIcon(ref: OrderRef): string;
+  cart: Cart;
+  setCartQty(productId: number, qty: number): void;
+  clearCart(): void;
   toast(text: string, kind?: "ok" | "error"): void;
 }
 
@@ -67,6 +84,25 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ text: string; kind: string } | null>(null);
+  const [cart, setCart] = useState<Cart>(readCart);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    } catch {
+      /* storage blocked: the cart just lives in memory */
+    }
+  }, [cart]);
+
+  const setCartQty = useCallback((productId: number, qty: number) => {
+    setCart((c) => {
+      const next = { ...c };
+      if (qty > 0) next[productId] = qty;
+      else delete next[productId];
+      return next;
+    });
+  }, []);
+  const clearCart = useCallback(() => setCart({}), []);
 
   const t: T = useCallback(
     (key, vars) => {
@@ -140,8 +176,21 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
       reload,
       toast,
       serviceName: (id) => services.find((s) => s.id === id)?.name[lang] || "—",
+      orderTitle: (ref) => {
+        if (ref.kind === "product" || (!ref.service_id && ref.items?.length)) {
+          const items = ref.items || [];
+          const head = items.slice(0, 2).map((i) => `${i.name[lang]} ×${i.qty}`).join(", ");
+          return items.length > 2 ? `${head} +${items.length - 2}` : head || t("shop.order");
+        }
+        return services.find((s) => s.id === ref.service_id)?.name[lang] || "—";
+      },
+      orderIcon: (ref) =>
+        ref.kind === "product" ? "shopping-bag" : services.find((s) => s.id === ref.service_id)?.icon || "circle-help",
+      cart,
+      setCartQty,
+      clearCart,
     }),
-    [me, lang, theme, services, t, setLang, setTheme, reload, toast],
+    [me, lang, theme, services, t, setLang, setTheme, reload, toast, cart, setCartQty, clearCart],
   );
 
   return (

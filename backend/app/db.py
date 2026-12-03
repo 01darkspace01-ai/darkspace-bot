@@ -44,5 +44,8 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 async def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
 
+    from .migrate import migrate
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await migrate(engine)

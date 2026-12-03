@@ -63,3 +63,42 @@ async def seed_services(session: AsyncSession) -> None:
         s.description_uz, s.description_ru, s.description_en = descs
         session.add(s)
     await session.commit()
+
+
+# Starter shop items. Seeded once (only while the products table is empty);
+# after that the main admin edits names, prices and stock in the Mini App.
+PRODUCTS = [
+    ("keyboard", "keyboard", 150_000, 20,
+     ("Klaviatura (simli, ofis uchun)", "Клавиатура проводная офисная", "Wired office keyboard"),
+     ("USB, jim tugmalar, kirill-lotin", "USB, тихие клавиши, кириллица и латиница", "USB, quiet keys, Cyrillic and Latin")),
+    ("mouse", "mouse", 120_000, 25,
+     ("Simsiz sichqoncha", "Мышь беспроводная", "Wireless mouse"),
+     ("2.4 GHz, uzoq ishlaydigan batareya", "2.4 ГГц, долгая работа от батареи", "2.4 GHz, long battery life")),
+    ("monitor", "monitor", 1_900_000, 8,
+     ("Monitor 24″ Full HD", "Монитор 24″ Full HD", "24″ Full HD monitor"),
+     ("IPS, HDMI va DisplayPort", "IPS, HDMI и DisplayPort", "IPS, HDMI and DisplayPort")),
+    ("webcam", "webcam", 450_000, 12,
+     ("Veb-kamera Full HD mikrofon bilan", "Веб-камера Full HD с микрофоном", "Full HD webcam with microphone"),
+     ("Videoqo'ng'iroqlar va uchrashuvlar uchun", "Для видеозвонков и совещаний", "For video calls and meetings")),
+    ("headset", "headphones", 350_000, 15,
+     ("Mikrofonli garnitura", "Гарнитура с микрофоном", "Headset with microphone"),
+     ("USB, shovqinni kamaytirish", "USB, шумоподавление микрофона", "USB, noise-cancelling microphone")),
+    ("ups", "battery-charging", 1_200_000, 6,
+     ("UPS (uzluksiz quvvat manbai) 650 VA", "ИБП (бесперебойник) 650 VA", "UPS 650 VA"),
+     ("Kompyuterni elektr uzilishidan himoya qiladi", "Защищает компьютер при отключении света", "Keeps a PC running during power cuts")),
+]
+
+
+async def seed_products(session: AsyncSession) -> None:
+    from sqlalchemy import func
+
+    from .models import Product
+
+    if await session.scalar(select(func.count()).select_from(Product)):
+        return
+    for sort, (code, icon, price, stock, names, descs) in enumerate(PRODUCTS):
+        p = Product(code=code, icon=icon, price=price, stock=stock, sort=sort, is_active=True)
+        p.name_uz, p.name_ru, p.name_en = names
+        p.description_uz, p.description_ru, p.description_en = descs
+        session.add(p)
+    await session.commit()

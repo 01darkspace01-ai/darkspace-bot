@@ -9,6 +9,7 @@ import {
   Menu,
   ReceiptText,
   Settings,
+  Store,
   UserPlus,
   type LucideIcon,
 } from "lucide-react";
@@ -53,7 +54,7 @@ function useCounts(enabled: boolean, pathname: string) {
 }
 
 function isRoot(path: string, items: NavItem[]) {
-  return items.some((i) => i.path === path) || path === "/settings" || path === "/more";
+  return items.some((i) => i.path === path) || path === "/settings" || path === "/more" || path === "/shop";
 }
 
 export function Layout({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
@@ -70,12 +71,14 @@ export function Layout({ title, children, actions }: { title?: string; children:
         { path: "/orders", label: t("nav.orders"), icon: ClipboardList, badge: counts.orders_review, mobile: true },
         { path: "/receipts", label: t("nav.receipts"), icon: ReceiptText, badge: counts.receipts, mobile: true },
         { path: "/requests", label: t("nav.requests"), icon: UserPlus, badge: counts.requests },
+        { path: "/shop", label: t("nav.shop"), icon: Store },
         { path: "/calendar", label: t("nav.calendar"), icon: CalendarDays },
         { path: "/settings", label: t("nav.settings"), icon: Settings },
       ]
     : [
         { path: "/", label: t("nav.home"), icon: Home, mobile: true },
         { path: "/services", label: t("nav.services"), icon: LayoutGrid, mobile: true },
+        { path: "/shop", label: t("nav.shop"), icon: Store, mobile: true },
         { path: "/orders", label: t("nav.orders"), icon: ClipboardList, mobile: true },
         { path: "/calendar", label: t("nav.calendar"), icon: CalendarDays, mobile: true },
         { path: "/settings", label: t("nav.settings"), icon: Settings },
