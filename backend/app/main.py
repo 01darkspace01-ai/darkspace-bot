@@ -14,7 +14,7 @@ from .bot.setup import configure_profile, create_bot, create_dispatcher, set_web
 from .catalog import seed_products, seed_services
 from .config import get_settings
 from .db import SessionLocal, init_db
-from .domain import DomainError
+from .domain import DomainError, ensure_main_admin
 from .storage import FileRejected
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
     async with SessionLocal() as session:
         await seed_services(session)
         await seed_products(session)
+        await ensure_main_admin(session)
     notify.set_bot(bot)
 
     polling_task = None

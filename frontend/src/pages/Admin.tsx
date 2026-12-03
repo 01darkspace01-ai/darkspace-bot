@@ -8,6 +8,7 @@ import {
   ClipboardList,
   FileText,
   HandCoins,
+  KeyRound,
   LineChart,
   RotateCcw,
   Search,
@@ -21,6 +22,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api, type AccessRequest, type AttentionItem, type Company, type CompanyDetail, type Dashboard, type Payment } from "../api";
 import { useApp } from "../app";
 import { CalendarView } from "../components/CalendarView";
+import { CredentialsFields, CredentialsNote, credentialsValid, randomPassword, suggestLogin } from "../components/Credentials";
 import { IncomeChart } from "../components/Chart";
 import { Layout } from "../components/Layout";
 import { OrderRow } from "../components/OrderRow";
@@ -259,7 +261,7 @@ export function CompanyPage() {
   const { t } = useApp();
   const state = useLoad<CompanyDetail>(`/api/companies/${id}`);
   const [tab, setTab] = useState<CompanyTab>("orders");
-  const [sheet, setSheet] = useState<null | "terminate" | "restore">(null);
+  const [sheet, setSheet] = useState<null | "terminate" | "restore" | "creds">(null);
   const [credentials, setCredentials] = useState<{ login: string; password: string } | null>(null);
 
   return (
@@ -353,6 +355,11 @@ export function CompanyPage() {
                   <Info label={t("company.sphere")} value={c.sphere} />
                   <Info label={t("company.address")} value={c.address} />
                   <Info label={t("company.login")} value={c.login || "—"} mono />
+                  <div className="info-action">
+                    <Button variant="secondary" className="btn-sm" icon={<KeyRound size={16} />} onClick={() => setSheet("creds")}>
+                      {t("creds.edit_title")}
+                    </Button>
+                  </div>
                   <Info label={t("company.telegram")} value={c.telegram_linked ? t("company.telegram_linked") : t("company.telegram_not_linked")} />
                   {!!c.documents.length && (
                     <>
@@ -378,6 +385,17 @@ export function CompanyPage() {
 
             {sheet === "terminate" && (
               <TerminateSheet company={c} onClose={() => setSheet(null)} onDone={() => { setSheet(null); state.reload(); }} />
+            )}
+            {sheet === "creds" && (
+              <CompanyCredentialsSheet
+                company={c}
+                onClose={() => setSheet(null)}
+                onDone={(cred) => {
+                  setSheet(null);
+                  if (cred.password) setCredentials(cred);
+                  state.reload();
+                }}
+              />
             )}
             {sheet === "restore" && (
               <RestoreSheet
@@ -462,9 +480,13 @@ function TerminateSheet({ company, onClose, onDone }: { company: CompanyDetail; 
 function RestoreSheet({ company, onClose, onDone }: { company: CompanyDetail; onClose(): void; onDone(c: { login: string; password: string } | null): void }) {
   const { t } = useApp();
   const { busy, run } = useAction();
-  const restore = async (newCredentials: boolean) => {
+  const [mode, setMode] = useState<"old" | "new">(company.login ? "old" : "new");
+  const [login, setLogin] = useState(company.login || suggestLogin(company.name));
+  const [password, setPassword] = useState(() => randomPassword());
+  const restore = async () => {
+    const body = mode === "new" ? { new_credentials: true, login, password } : { new_credentials: false };
     const r = await run(
-      () => api.post<{ login: string | null; password: string | null }>(`/api/companies/${company.id}/restore`, { new_credentials: newCredentials }),
+      () => api.post<{ login: string | null; password: string | null }>(`/api/companies/${company.id}/restore`, body),
       t("company.restored"),
     );
     if (r) onDone(r.login && r.password ? { login: r.login, password: r.password } : null);
@@ -472,11 +494,54 @@ function RestoreSheet({ company, onClose, onDone }: { company: CompanyDetail; on
   return (
     <Sheet title={t("company.restore")} onClose={onClose}>
       <div className="stack">
-        <Button block variant="secondary" loading={busy} onClick={() => restore(false)}>
-          {t("company.restore_old")}
+        {company.login && (
+          <Segmented
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "old", label: t("company.restore_old") },
+              { value: "new", label: t("company.restore_new") },
+            ]}
+          />
+        )}
+        {mode === "new" && <CredentialsFields login={login} password={password} onLogin={setLogin} onPassword={setPassword} />}
+        <Button block loading={busy} disabled={mode === "new" && !credentialsValid(login, password)} onClick={restore}>
+          {t("company.restore")}
         </Button>
-        <Button block loading={busy} onClick={() => restore(true)}>
-          {t("company.restore_new")}
+      </div>
+    </Sheet>
+  );
+}
+
+function CompanyCredentialsSheet({ company, onClose, onDone }: { company: CompanyDetail; onClose(): void; onDone(c: { login: string; password: string }): void }) {
+  const { t } = useApp();
+  const { busy, run } = useAction();
+  const [login, setLogin] = useState(company.login || "");
+  const [password, setPassword] = useState("");
+  const [unlink, setUnlink] = useState(false);
+  return (
+    <Sheet title={t("creds.edit_title")} onClose={onClose}>
+      <div className="stack">
+        <CredentialsFields login={login} password={password} onLogin={setLogin} onPassword={setPassword} passwordOptional />
+        {company.telegram_linked && (
+          <label className="check">
+            <input type="checkbox" checked={unlink} onChange={(e) => setUnlink(e.target.checked)} />
+            <span>{t("creds.unlink")}</span>
+          </label>
+        )}
+        <Button
+          block
+          loading={busy}
+          disabled={!credentialsValid(login, password, true)}
+          onClick={async () => {
+            const r = await run(
+              () => api.post(`/api/companies/${company.id}/credentials`, { login, password: password || null, unlink }),
+              t("creds.saved"),
+            );
+            if (r) onDone({ login, password });
+          }}
+        >
+          {t("common.save")}
         </Button>
       </div>
     </Sheet>
@@ -557,6 +622,9 @@ function RequestCard({ req: r, onChanged }: { req: AccessRequest; onChanged(): v
   const { t } = useApp();
   const { busy, run } = useAction();
   const [rejecting, setRejecting] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [login, setLogin] = useState(() => suggestLogin(r.company_name));
+  const [password, setPassword] = useState(() => randomPassword());
   const [reason, setReason] = useState("");
   const tone = r.status === "pending" ? "warning" : r.status === "approved" ? "success" : "neutral";
   return (
@@ -591,7 +659,7 @@ function RequestCard({ req: r, onChanged }: { req: AccessRequest; onChanged(): v
             variant="success"
             loading={busy}
             onClick={async () => {
-              if (await run(() => api.post(`/api/access-requests/${r.id}/approve`), t("requests.approved"))) onChanged();
+              setApproving(true);
             }}
           >
             {t("requests.approve")}
@@ -600,6 +668,28 @@ function RequestCard({ req: r, onChanged }: { req: AccessRequest; onChanged(): v
             {t("requests.reject")}
           </Button>
         </div>
+      )}
+      {approving && (
+        <Sheet title={t("creds.approve_title", { company: r.company_name })} onClose={() => setApproving(false)}>
+          <div className="stack">
+            <CredentialsFields login={login} password={password} onLogin={setLogin} onPassword={setPassword} />
+            <CredentialsNote />
+            <Button
+              variant="success"
+              block
+              loading={busy}
+              disabled={!credentialsValid(login, password)}
+              onClick={async () => {
+                if (await run(() => api.post(`/api/access-requests/${r.id}/approve`, { login, password }), t("requests.approved"))) {
+                  setApproving(false);
+                  onChanged();
+                }
+              }}
+            >
+              {t("creds.approve_send")}
+            </Button>
+          </div>
+        </Sheet>
       )}
       {rejecting && (
         <Sheet title={t("requests.reject")} onClose={() => setRejecting(false)}>

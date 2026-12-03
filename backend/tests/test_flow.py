@@ -11,8 +11,13 @@ async def onboard(client, telegram_id=CLIENT, name="ООО Meridian") -> int:
         "contact_name": "Иванов Иван", "contact_position": "Директор", "phone": "+998901234567",
     }, files=[("files", ("license.pdf", PDF, "application/pdf"))])
     assert r.status_code == 200, r.text
-    r = await client.post(f"/api/access-requests/{r.json()['id']}/approve", headers=auth(ADMIN))
+    login = f"company{telegram_id}"
+    r = await client.post(f"/api/access-requests/{r.json()['id']}/approve", headers=auth(ADMIN),
+                          json={"login": login, "password": "secret123"})
     assert r.status_code == 200, r.text
+    # the client signs in with the login and password the admin made up
+    r2 = await client.post("/api/auth/login", headers=auth(telegram_id), json={"login": login, "password": "secret123"})
+    assert r2.status_code == 200, r2.text
     return r.json()["company_id"]
 
 
@@ -178,7 +183,10 @@ async def test_terminate_and_restore(client, sent):
     company = (await client.get(f"/api/companies/{company_id}", headers=auth(ADMIN))).json()
     assert company["status"] == "terminated" and company["balance"]["debt"] == 700  # history and debt stay
 
-    r = await client.post(f"/api/companies/{company_id}/restore", headers=auth(ADMIN), json={"new_credentials": True})
+    bad = await client.post(f"/api/companies/{company_id}/restore", headers=auth(ADMIN), json={"new_credentials": True})
+    assert bad.status_code == 400  # new credentials must be made up by the admin
+    r = await client.post(f"/api/companies/{company_id}/restore", headers=auth(ADMIN),
+                          json={"new_credentials": True, "login": "meridian.new", "password": "newpass1"})
     assert r.json()["login"] and r.json()["password"]
     assert (await client.get("/api/me", headers=auth(CLIENT))).json()["role"] == "company_admin"
     companies = (await client.get("/api/companies", headers=auth(ADMIN))).json()

@@ -51,7 +51,7 @@
   "n.receipt": "🧾 <b>Tekshirish uchun chek</b>\n\n🏢 {company}\nBuyurtma №{order}: {service}\nSumma: <b>{amount}</b>\nSana: {date}",
   "n.not_done": "↩️ <b>{company}: ish bajarilmagan</b>\n№{order} «{service}» buyurtmasi qayta ishga qaytarildi.\n\nIzoh: {comment}",
   "n.confirmed_done": "✅ {company} №{order} «{service}» buyurtmasi bajarilganini tasdiqladi.",
-  "n.access_approved": "✅ <b>Ruxsat berildi!</b>\n\n<b>{company}</b> kompaniyasi DarkSpace'ga ulandi.\n\nLogin: <code>{login}</code>\nParol: <code>{password}</code>\n\nUshbu Telegram akkaunti allaqachon bog'langan — shunchaki ilovani oching. Login va parol boshqa akkauntdan kirish uchun kerak. Ularni saqlab qo'ying va bu xabarni o'chiring.",
+  "n.access_approved": "✅ <b>Ruxsat berildi!</b>\n\n<b>{company}</b> kompaniyasi DarkSpace'ga ulandi.\n\nLogin: <code>{login}</code>\nParol: <code>{password}</code>\n\n«Login orqali kirish» tugmasini bosing va shu ma'lumotlarni kiriting. Ularni saqlab qo'ying va bu xabarni o'chiring.",
   "n.access_rejected": "❌ <b>{company}</b> uchun kirish so'rovi rad etildi.\nSabab: {reason}",
   "n.price_set": "🔵 «<b>{service}</b>» xizmatiga (buyurtma №{order}) <b>{price}</b> narx belgilandi.{comment}\n\nIshni boshlashimiz uchun narxni qabul qiling.",
   "n.ask_done": "🟣 «<b>{service}</b>» ishi (buyurtma №{order}) bajarildimi?",
@@ -93,5 +93,10 @@
   "err.qty": "Noto'g'ri miqdor",
   "err.cart_empty": "Savat bo'sh",
   "err.product_unavailable": "Tovar endi mavjud emas",
-  "err.stock": "Omborda tovar yetarli emas"
+  "err.stock": "Omborda tovar yetarli emas",
+  "ask.approve_in_app": "So'rovni tasdiqlash uchun ilovada kompaniyaga login va parol o'ylab toping:",
+  "err.login_format": "Login: 3 dan 32 gacha belgi, lotin harflari, raqamlar, nuqta, chiziqcha yoki pastki chiziq",
+  "err.password_short": "Parol kamida 6 ta belgidan iborat bo'lishi kerak",
+  "err.login_taken": "Bunday login band",
+  "err.old_password": "Joriy parol noto'g'ri"
 }

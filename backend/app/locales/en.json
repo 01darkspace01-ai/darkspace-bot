@@ -51,7 +51,7 @@
   "n.receipt": "🧾 <b>Receipt to review</b>\n\n🏢 {company}\nOrder #{order}: {service}\nAmount: <b>{amount}</b>\nDate: {date}",
   "n.not_done": "↩️ <b>{company}: work not completed</b>\nOrder #{order} «{service}» is back in progress.\n\nComment: {comment}",
   "n.confirmed_done": "✅ {company} confirmed completion of order #{order} «{service}».",
-  "n.access_approved": "✅ <b>Access approved!</b>\n\n<b>{company}</b> is now connected to DarkSpace.\n\nLogin: <code>{login}</code>\nPassword: <code>{password}</code>\n\nThis Telegram account is already linked — just open the app. The login and password are for signing in from another account. Save them and delete this message.",
+  "n.access_approved": "✅ <b>Access approved!</b>\n\n<b>{company}</b> is now connected to DarkSpace.\n\nLogin: <code>{login}</code>\nPassword: <code>{password}</code>\n\nTap «Sign in with login» and enter these details. Save them and delete this message.",
   "n.access_rejected": "❌ Access request for <b>{company}</b> was rejected.\nReason: {reason}",
   "n.price_set": "🔵 Price <b>{price}</b> has been set for «<b>{service}</b>» (order #{order}).{comment}\n\nAccept the price so we can start the work.",
   "n.ask_done": "🟣 Is the work «<b>{service}</b>» (order #{order}) completed?",
@@ -93,5 +93,10 @@
   "err.qty": "Invalid quantity",
   "err.cart_empty": "The cart is empty",
   "err.product_unavailable": "This product is no longer available",
-  "err.stock": "Not enough items in stock"
+  "err.stock": "Not enough items in stock",
+  "ask.approve_in_app": "To approve the request, make up a login and password for the company in the app:",
+  "err.login_format": "Login: 3 to 32 characters, Latin letters, digits, dot, hyphen or underscore",
+  "err.password_short": "The password must be at least 6 characters",
+  "err.login_taken": "This login is already taken",
+  "err.old_password": "The current password is wrong"
 }

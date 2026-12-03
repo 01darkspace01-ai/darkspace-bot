@@ -56,7 +56,11 @@ async def test_start_language_and_quick_actions(client):
         "company_name": "Meridian", "inn": "1", "contact_name": "A", "phone": "1"})
     rid = r.json()["id"]
     bot.calls.clear()
+    # approving needs admin-made credentials: the old one-tap button points to the app
     await dp.feed_update(bot, cbq(ADMIN, f"acc_ok:{rid}"))
+    assert (await client.get("/api/me", headers=auth(CLIENT))).json()["role"] == "guest"
+    await client.post(f"/api/access-requests/{rid}/approve", headers=auth(ADMIN), json={"login": "meridian", "password": "secret123"})
+    await client.post("/api/auth/login", headers=auth(CLIENT), json={"login": "meridian", "password": "secret123"})
     assert (await client.get("/api/me", headers=auth(CLIENT))).json()["role"] == "company_admin"
 
     # order -> price -> client accepts via bot button
@@ -72,9 +76,9 @@ async def test_start_language_and_quick_actions(client):
     order = (await client.get(f"/api/orders/{o['id']}", headers=auth(CLIENT))).json()
     assert order["work_status"] == "in_progress" and order["decline_comment"] == "Камера не работает"
 
-    # a stranger cannot approve anything
+    # a client cannot confirm a receipt
     bot.calls.clear()
-    await dp.feed_update(bot, cbq(CLIENT, f"acc_ok:{rid}"))
+    await dp.feed_update(bot, cbq(CLIENT, "pay_ok:1"))
     assert any(type(c).__name__ == "AnswerCallbackQuery" and c.show_alert for c in bot.calls)
     await bot.session.close()
 

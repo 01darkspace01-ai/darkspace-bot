@@ -14,6 +14,7 @@ from ..domain import Actor, DomainError, require_admin, require_company
 from ..i18n import LANGS
 from ..models import (
     AccessRequest,
+    AdminSession,
     Company,
     Order,
     Payment,
@@ -23,6 +24,7 @@ from ..models import (
     Service,
     StoredFile,
     TgProfile,
+    User,
 )
 from ..security import signed_file_url, verify_file_signature
 from ..serialize_items import item_out
@@ -51,6 +53,11 @@ async def me(actor: Actor = Depends(current_actor), session: AsyncSession = Depe
         data["company"] = {"id": actor.user.company.id, "name": actor.user.company.name,
                            "status": actor.user.company.status}
         data["login"] = actor.user.login if actor.user.is_active else None
+    admin_session = await session.get(AdminSession, actor.telegram_id)
+    data["signed_in"] = admin_session is not None or (actor.user is not None and actor.user.is_active)
+    if admin_session is not None:
+        admin_user = await session.get(User, admin_session.user_id)
+        data["login"] = admin_user.login if admin_user else None
     if actor.role == "guest":
         req = await session.scalar(
             select(AccessRequest).where(AccessRequest.telegram_id == actor.telegram_id)
@@ -86,9 +93,25 @@ class LoginIn(BaseModel):
 
 @router.post("/auth/login")
 async def login(body: LoginIn, actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
-    if actor.is_main_admin:
-        return {"ok": True}
     await domain.login_with_password(session, actor.telegram_id, body.login, body.password)
+    return {"ok": True}
+
+
+@router.post("/auth/logout")
+async def logout(actor: Actor = Depends(current_actor), session: AsyncSession = Depends(get_session)):
+    await domain.logout(session, actor)
+    return {"ok": True}
+
+
+class PasswordIn(BaseModel):
+    old: str = Field(max_length=128)
+    new: str = Field(max_length=128)
+
+
+@router.post("/auth/password")
+async def change_password(body: PasswordIn, actor: Actor = Depends(current_actor),
+                          session: AsyncSession = Depends(get_session)):
+    await domain.change_password(session, actor, body.old, body.new)
     return {"ok": True}
 
 
@@ -139,10 +162,15 @@ class ReasonIn(BaseModel):
     reason: str = Field(default="", max_length=2000)
 
 
+class CredentialsIn(BaseModel):
+    login: str = Field(max_length=64)
+    password: str = Field(max_length=128)
+
+
 @router.post("/access-requests/{request_id}/approve")
-async def approve_access_request(request_id: int, actor: Actor = Depends(current_actor),
+async def approve_access_request(request_id: int, body: CredentialsIn, actor: Actor = Depends(current_actor),
                                  session: AsyncSession = Depends(get_session)):
-    company, user = await domain.approve_access_request(session, actor, request_id)
+    company, user = await domain.approve_access_request(session, actor, request_id, body.login, body.password)
     return {"company_id": company.id, "login": user.login, "telegram_linked": user.telegram_id is not None}
 
 
@@ -351,14 +379,30 @@ async def terminate_company(company_id: int, body: TerminateIn, actor: Actor = D
 
 class RestoreIn(BaseModel):
     new_credentials: bool = False
+    login: str | None = Field(default=None, max_length=64)
+    password: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/companies/{company_id}/restore")
 async def restore_company(company_id: int, body: RestoreIn, actor: Actor = Depends(current_actor),
                           session: AsyncSession = Depends(get_session)):
-    _, login, password = await domain.restore_company(session, actor, company_id, body.new_credentials)
+    _, login, password = await domain.restore_company(session, actor, company_id, body.new_credentials,
+                                                      body.login, body.password)
     # New credentials are shown once to the admin in case the client's Telegram is not linked
     return {"ok": True, "login": login, "password": password}
+
+
+class CompanyCredentialsIn(BaseModel):
+    login: str = Field(max_length=64)
+    password: str | None = Field(default=None, max_length=128)
+    unlink: bool = False
+
+
+@router.post("/companies/{company_id}/credentials")
+async def set_company_credentials(company_id: int, body: CompanyCredentialsIn, actor: Actor = Depends(current_actor),
+                                  session: AsyncSession = Depends(get_session)):
+    user = await domain.set_company_credentials(session, actor, company_id, body.login, body.password, body.unlink)
+    return {"login": user.login, "telegram_linked": user.telegram_id is not None}
 
 
 # --- dashboard & calendar ---------------------------------------------------------------

@@ -81,6 +81,7 @@ export interface Me {
   theme: Theme;
   company: { id: number; name: string; status: string } | null;
   login: string | null;
+  signed_in?: boolean;
   pending_request: { id: number; status: string; company_name: string; reject_reason: string | null } | null;
 }
 

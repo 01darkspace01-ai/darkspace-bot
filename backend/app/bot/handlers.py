@@ -134,16 +134,23 @@ async def _finish(query: CallbackQuery, lang: str) -> None:
         pass
 
 
-@router.callback_query(F.data.regexp(r"^(acc_ok|pay_ok|price_ok|price_no|done_yes|cnt_ok|shop_ok):\d+$"))
+@router.callback_query(F.data.regexp(r"^acc_ok:\d+$"))
+async def on_old_approve(query: CallbackQuery) -> None:
+    """Older notifications had a one-tap approve; now the admin makes up a login in the app."""
+    async with SessionLocal() as session:
+        actor = await resolve_actor(session, query.from_user.id)
+    await query.answer()
+    await query.message.answer(t(actor.lang, "ask.approve_in_app"), reply_markup=kb([app_button(actor.lang, "/requests")]))
+
+
+@router.callback_query(F.data.regexp(r"^(pay_ok|price_ok|price_no|done_yes|cnt_ok|shop_ok):\d+$"))
 async def on_action(query: CallbackQuery) -> None:
     action, raw_id = query.data.split(":")
     obj_id = int(raw_id)
     async with SessionLocal() as session:
         actor = await resolve_actor(session, query.from_user.id)
         try:
-            if action == "acc_ok":
-                await domain.approve_access_request(session, actor, obj_id)
-            elif action == "pay_ok":
+            if action == "pay_ok":
                 await domain.approve_payment(session, actor, obj_id)
             elif action == "price_ok":
                 await domain.accept_price(session, actor, obj_id)

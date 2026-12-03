@@ -62,6 +62,16 @@ class Urgency:
 
 # --- tables -------------------------------------------------------------------
 
+class AdminSession(Base):
+    """A Telegram account signed in as a main admin (several devices may be signed in)."""
+
+    __tablename__ = "admin_sessions"
+
+    telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class TgProfile(Base):
     """Anyone who has opened the bot: language and theme preferences."""
 

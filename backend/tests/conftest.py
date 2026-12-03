@@ -10,6 +10,8 @@ os.environ.update({
     "UPLOAD_DIR": f"{_tmp}/uploads",
     "BOT_TOKEN": "",
     "ADMIN_IDS": "1000",
+    "ADMIN_LOGIN": "adminofdarkspace",
+    "ADMIN_PASSWORD": "darkadminspace",
     "PUBLIC_URL": "https://example.test",
     "DEV_AUTH": "false",
 })
@@ -21,6 +23,7 @@ import pytest_asyncio  # noqa: E402
 
 from app.catalog import seed_products, seed_services  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
+from app.domain import ensure_main_admin  # noqa: E402
 from app.main import app  # noqa: E402
 from app.security import sign_init_data  # noqa: E402
 
@@ -48,6 +51,7 @@ async def client():
     async with SessionLocal() as s:
         await seed_services(s)
         await seed_products(s)
+        await ensure_main_admin(s)
     notify.sent.clear()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         yield c

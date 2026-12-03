@@ -3,6 +3,7 @@
 Every function checks permissions itself, commits, then sends notifications.
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -14,6 +15,7 @@ from . import notify
 from .config import get_settings
 from .models import (
     AccessRequest,
+    AdminSession,
     Company,
     CompanyStatus,
     Order,
@@ -34,7 +36,7 @@ from .models import (
     WorkStatus,
     utcnow,
 )
-from .security import generate_login, generate_password, hash_password, verify_password
+from .security import hash_password, verify_password
 from .storage import DB_PREFIX, prepare_upload, save_bytes
 
 MAX_AMOUNT = 10**13  # 10 trillion so'm: guards against typos and overflow
@@ -85,9 +87,13 @@ async def resolve_actor(session: AsyncSession, telegram_id: int) -> Actor:
     user = await session.scalar(
         select(User).where(User.telegram_id == telegram_id).options(selectinload(User.company))
     )
+    signed_in_admin = await session.scalar(
+        select(AdminSession.telegram_id).join(User, User.id == AdminSession.user_id)
+        .where(AdminSession.telegram_id == telegram_id, User.is_active.is_(True), User.role == Role.MAIN_ADMIN)
+    )
     return Actor(
         telegram_id=telegram_id,
-        is_main_admin=telegram_id in settings.admin_id_set,
+        is_main_admin=telegram_id in settings.admin_id_set or signed_in_admin is not None,
         user=user,
         lang=(profile.language if profile and profile.language else "ru"),
     )
@@ -169,13 +175,36 @@ async def create_access_request(session: AsyncSession, telegram_id: int, data: d
     return req
 
 
-async def approve_access_request(session: AsyncSession, actor: Actor, request_id: int) -> tuple[Company, User]:
+LOGIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")
+MIN_PASSWORD = 6
+
+
+async def _check_credentials(session: AsyncSession, login: str, password: str, user_id: int | None = None) -> str:
+    """Admin-chosen login/password: login is 3-32 chars of a-z 0-9 . _ - and must be unique."""
+    login = (login or "").strip().lower()
+    if not LOGIN_RE.match(login):
+        raise DomainError("err.login_format")
+    if len(password or "") < MIN_PASSWORD or len(password) > 128:
+        raise DomainError("err.password_short")
+    q = select(User.id).where(User.login == login)
+    if user_id is not None:
+        q = q.where(User.id != user_id)
+    if await session.scalar(q):
+        raise DomainError("err.login_taken", 409)
+    return login
+
+
+async def approve_access_request(session: AsyncSession, actor: Actor, request_id: int,
+                                 login: str, password: str) -> tuple[Company, User]:
+    """The main admin approves a company and gives it the login and password they made up.
+    The client signs in with them in the Mini App (the Telegram account is linked at sign-in)."""
     require_admin(actor)
     req = await session.get(AccessRequest, request_id)
     if req is None:
         raise DomainError("error.not_found", 404)
     if req.status != RequestStatus.PENDING:
         raise DomainError("err.request_state", 409)
+    login = await _check_credentials(session, login, password)
 
     company = Company(
         name=req.company_name,
@@ -195,12 +224,8 @@ async def approve_access_request(session: AsyncSession, actor: Actor, request_id
     for f in (await session.scalars(select(StoredFile).where(StoredFile.access_request_id == req.id))).all():
         f.company_id = company.id
 
-    login = await _unique_login(session)
-    password = generate_password()
-    # The applicant's Telegram is linked right away, unless it already belongs to another account.
-    taken = await session.scalar(select(User).where(User.telegram_id == req.telegram_id))
     user = User(
-        telegram_id=None if taken else req.telegram_id,
+        telegram_id=None,
         role=Role.COMPANY_ADMIN,
         login=login,
         password_hash=hash_password(password),
@@ -213,6 +238,65 @@ async def approve_access_request(session: AsyncSession, actor: Actor, request_id
     await session.commit()
     await notify.access_approved(session, req.telegram_id, company, login, password)
     return company, user
+
+
+async def set_company_credentials(session: AsyncSession, actor: Actor, company_id: int, login: str,
+                                  password: str | None, unlink: bool) -> User:
+    """Main admin changes a company's login and/or password (and may sign out its Telegram)."""
+    require_admin(actor)
+    user = await session.scalar(select(User).where(User.company_id == company_id))
+    if user is None:
+        raise DomainError("error.not_found", 404)
+    if password:
+        user.login = await _check_credentials(session, login, password, user.id)
+        user.password_hash = hash_password(password)
+    else:
+        user.login = await _check_credentials(session, login, "x" * MIN_PASSWORD, user.id)
+    if unlink:
+        user.telegram_id = None
+    await session.commit()
+    return user
+
+
+async def ensure_main_admin(session: AsyncSession) -> None:
+    """Create the main admin account from ADMIN_LOGIN / ADMIN_PASSWORD on first start."""
+    settings = get_settings()
+    login = settings.admin_login.strip().lower()
+    if not login or not settings.admin_password:
+        return
+    if await session.scalar(select(User.id).where(User.login == login)):
+        return
+    session.add(User(role=Role.MAIN_ADMIN, login=login, password_hash=hash_password(settings.admin_password),
+                     is_active=True, company_id=None, telegram_id=None))
+    await session.commit()
+
+
+async def change_password(session: AsyncSession, actor: Actor, old: str, new: str) -> None:
+    """The signed-in user changes their own password."""
+    if actor.is_main_admin:
+        user = await session.scalar(
+            select(User).join(AdminSession, AdminSession.user_id == User.id)
+            .where(AdminSession.telegram_id == actor.telegram_id))
+    else:
+        user = actor.user if actor.company_id else None
+    if user is None:
+        raise DomainError("error.forbidden", 403)
+    if not verify_password(old or "", user.password_hash):
+        raise DomainError("err.old_password", 400)
+    if len(new or "") < MIN_PASSWORD or len(new) > 128:
+        raise DomainError("err.password_short")
+    user.password_hash = hash_password(new)
+    await session.commit()
+
+
+async def logout(session: AsyncSession, actor: Actor) -> None:
+    """Sign this Telegram account out (main admin session and/or company account link)."""
+    admin = await session.get(AdminSession, actor.telegram_id)
+    if admin is not None:
+        await session.delete(admin)
+    if actor.user is not None and actor.user.telegram_id == actor.telegram_id:
+        actor.user.telegram_id = None
+    await session.commit()
 
 
 async def reject_access_request(session: AsyncSession, actor: Actor, request_id: int, reason: str) -> AccessRequest:
@@ -230,19 +314,21 @@ async def reject_access_request(session: AsyncSession, actor: Actor, request_id:
     return req
 
 
-async def _unique_login(session: AsyncSession) -> str:
-    while True:
-        login = generate_login()
-        if not await session.scalar(select(User.id).where(User.login == login)):
-            return login
-
-
 async def login_with_password(session: AsyncSession, telegram_id: int, login: str, password: str) -> User:
     user = await session.scalar(select(User).where(User.login == login.strip().lower()))
     if user is None or not verify_password(password, user.password_hash):
         raise DomainError("err.login", 401)
     if not user.is_active:
         raise DomainError("err.company_inactive", 403)
+    if user.role == Role.MAIN_ADMIN:
+        # several devices may be signed in as the main admin at once
+        existing = await session.get(AdminSession, telegram_id)
+        if existing is None:
+            session.add(AdminSession(telegram_id=telegram_id, user_id=user.id))
+        else:
+            existing.user_id = user.id
+        await session.commit()
+        return user
     if user.telegram_id != telegram_id:
         other = await session.scalar(select(User).where(User.telegram_id == telegram_id))
         if other is not None and other.id != user.id:
@@ -666,28 +752,32 @@ async def terminate_company(
     return company
 
 
-async def restore_company(session: AsyncSession, actor: Actor, company_id: int, new_credentials: bool) -> tuple[Company, str | None, str | None]:
+async def restore_company(session: AsyncSession, actor: Actor, company_id: int, new_credentials: bool,
+                          login: str | None = None, password: str | None = None
+                          ) -> tuple[Company, str | None, str | None]:
+    """Give access back: with the old login and password, or with new ones the main admin made up."""
     require_admin(actor)
     company = await session.get(Company, company_id, options=[selectinload(Company.users)])
     if company is None:
         raise DomainError("error.not_found", 404)
     if company.status != CompanyStatus.TERMINATED:
         raise DomainError("err.order_state", 409)
+    user = company.users[0] if company.users else None
+    if user is None or new_credentials:
+        login = await _check_credentials(session, login or "", password or "", user.id if user else None)
     company.status = CompanyStatus.ACTIVE
     company.terminated_at = None
     company.termination_reason = None
     company.termination_comment = None
-    login = password = None
-    user = company.users[0] if company.users else None
     if user is None:
-        user = User(role=Role.COMPANY_ADMIN, company_id=company.id, login="", password_hash="")
+        user = User(role=Role.COMPANY_ADMIN, company_id=company.id, login=login, password_hash="")
         session.add(user)
         new_credentials = True
     if new_credentials:
-        login = await _unique_login(session)
-        password = generate_password()
         user.login = login
         user.password_hash = hash_password(password)
+    else:
+        login = password = None
     if user.telegram_id is not None:
         clash = await session.scalar(
             select(User).where(User.telegram_id == user.telegram_id, User.id != user.id, User.is_active.is_(True))

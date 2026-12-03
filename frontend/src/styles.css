@@ -909,3 +909,13 @@ code {
 .product .stepper { flex: 1 1 100%; justify-content: space-between; }
 .actions-row .btn { flex: 1 1 0; min-width: 0; padding: 12px 10px; white-space: normal; }
 .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ---- credentials ---- */
+.input-group { display: flex; align-items: center; gap: 4px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-sm), 0 0 0 1px var(--line) inset; padding-right: 4px; }
+.input-group .input { box-shadow: none; background: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.input-group:focus-within { box-shadow: 0 0 0 2px var(--accent) inset, 0 0 0 5px var(--accent-soft); }
+.creds-note { display: flex; gap: 6px; align-items: flex-start; margin: 0; }
+.creds-note svg { flex-shrink: 0; margin-top: 2px; }
+.info-action { padding: 4px 0 10px; }
+.check { display: flex; gap: 10px; align-items: center; font-size: 14px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }

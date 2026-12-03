@@ -11,8 +11,12 @@ class Settings(BaseSettings):
 
     # Telegram
     bot_token: str = ""
-    # Comma-separated Telegram IDs of DarkSpace main admins
+    # Comma-separated Telegram IDs that are always main admins (emergency access, optional)
     admin_ids: str = ""
+    # Main admin sign-in. The account is created on first start; the password is stored only as a hash
+    # and can later be changed in the Mini App settings.
+    admin_login: str = ""
+    admin_password: str = ""
     # Public HTTPS URL of this service, e.g. https://darkspace.onrender.com
     public_url: str = ""
     # Secret for the Telegram webhook header (any random string)

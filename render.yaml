@@ -13,8 +13,12 @@ services:
         sync: false          # Neon connection string (postgresql://...?sslmode=require)
       - key: BOT_TOKEN
         sync: false          # token from @BotFather
+      - key: ADMIN_LOGIN
+        sync: false          # main admin login (the account is created on first start)
+      - key: ADMIN_PASSWORD
+        sync: false          # main admin starting password; change it later in the app settings
       - key: ADMIN_IDS
-        value: "7183098167"  # Telegram IDs of DarkSpace main admins, comma-separated
+        value: ""            # optional emergency access by Telegram ID; normally empty
       - key: PUBLIC_URL
         sync: false          # https://<service>.onrender.com
       - key: WEBHOOK_SECRET

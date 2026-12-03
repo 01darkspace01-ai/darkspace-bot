@@ -119,9 +119,19 @@ async def _send_extra_files(telegram_id: int, files: list[StoredFile]) -> None:
             log.warning("file send failed: %s", e)
 
 
+async def admin_telegram_ids(session: AsyncSession) -> list[int]:
+    """Main admins: ADMIN_IDS plus every Telegram account signed in with the main admin login."""
+    from .models import AdminSession, Role
+
+    signed_in = (await session.scalars(
+        select(AdminSession.telegram_id).join(User, User.id == AdminSession.user_id)
+        .where(User.is_active.is_(True), User.role == Role.MAIN_ADMIN))).all()
+    return sorted(get_settings().admin_id_set | set(signed_in))
+
+
 async def to_admins(session: AsyncSession, event: str, render: Render, file: StoredFile | None = None,
                     extra_files: list[StoredFile] | None = None) -> None:
-    for admin_id in sorted(get_settings().admin_id_set):
+    for admin_id in await admin_telegram_ids(session):
         lang = await _lang_of(session, admin_id)
         text, markup = render(lang)
         await _send(admin_id, event, text, markup, file)
@@ -172,8 +182,8 @@ async def access_request_created(session: AsyncSession, req: AccessRequest, file
         text = t(lang, "n.access_request", company=esc(req.company_name), inn=esc(req.inn), sphere=esc(req.sphere),
                  address=esc(req.address), contact=esc(req.contact_name), position=esc(req.contact_position),
                  phone=esc(req.phone), files=files_count)
-        return text, kb([cb(lang, "btn.approve", f"acc_ok:{req.id}"), cb(lang, "btn.reject", f"acc_no:{req.id}")],
-                        [app_button(lang, "/requests")])
+        # approving needs a login and password made up by the admin, so it happens in the app
+        return text, kb([app_button(lang, "/requests", "btn.approve"), cb(lang, "btn.reject", f"acc_no:{req.id}")])
 
     await to_admins(session, "access_request", render, extra_files=list(files))
 
@@ -266,7 +276,7 @@ async def confirmed_done(session: AsyncSession, order: Order) -> None:
 async def access_approved(session: AsyncSession, telegram_id: int, company: Company, login: str, password: str) -> None:
     def render(lang):
         return (t(lang, "n.access_approved", company=esc(company.name), login=esc(login), password=esc(password)),
-                kb([app_button(lang)]))
+                kb([app_button(lang, "/login", "btn.login")]))
 
     await to_telegram(session, telegram_id, "access_approved", render)
 
